@@ -30,9 +30,11 @@ import {
   Briefcase,
   Radio,
   FolderUp,
+  GraduationCap,
 } from "lucide-react";
 import { cn } from "@/lib/format";
 import { Permission } from "@/lib/permissions";
+import { BeginnerModeBanner, TutorialCenter, useBeginnerMode } from "@/components/TutorialCenter";
 
 export interface ShellUser {
   id: string;
@@ -88,6 +90,10 @@ export default function AppShell({
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [darkMode, setDarkMode] = useState(false);
+  const [tutorialOpen, setTutorialOpen] = useState(false);
+  const [tutorialLessonId, setTutorialLessonId] = useState<string | null>(null);
+  const [tourOpen, setTourOpen] = useState(false);
+  const { beginnerMode, toggleBeginnerMode } = useBeginnerMode();
 
   const toggleDark = () => {
     const next = !darkMode;
@@ -257,6 +263,17 @@ export default function AppShell({
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setTutorialLessonId(null);
+                setTutorialOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-950 shadow-xs hover:bg-amber-100"
+            >
+              <GraduationCap className="h-3.5 w-3.5 text-[#064E3B]" />
+              Tutorial
+            </button>
             <Link
               href="/dashboard/ai-upload"
               className="inline-flex items-center gap-1.5 rounded-lg border border-[#064E3B]/35 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-[#064E3B] shadow-xs hover:bg-emerald-100"
@@ -283,9 +300,28 @@ export default function AppShell({
         </header>
 
         <main className="flex-1 p-4 lg:p-8 max-w-[1440px] w-full mx-auto">
+          <BeginnerModeBanner
+            enabled={beginnerMode}
+            onDisable={() => toggleBeginnerMode(false)}
+            onOpenLesson={(lessonId) => {
+              setTutorialLessonId(lessonId);
+              setTutorialOpen(true);
+            }}
+            onStartTour={() => setTourOpen(true)}
+          />
           {children}
         </main>
       </div>
+
+      <TutorialCenter
+        open={tutorialOpen}
+        onClose={() => setTutorialOpen(false)}
+        initialLessonId={tutorialLessonId}
+        beginnerMode={beginnerMode}
+        onToggleBeginnerMode={toggleBeginnerMode}
+        tourOpen={tourOpen}
+        setTourOpen={setTourOpen}
+      />
     </div>
   );
 }
