@@ -156,6 +156,48 @@ interface PendingAttachment {
   ready: boolean;
 }
 
+const STORAGE_DRAFT_KEY = "drjoe_ai_draft_input_v1";
+const STORAGE_CONV_KEY = "drjoe_ai_active_conv_v1";
+const STORAGE_STAGED_KEY = "drjoe_ai_staged_files_v1";
+const STORAGE_LOCAL_MSGS_KEY = "drjoe_ai_local_msgs_v1";
+
+function readLocalMsgs(convKey: string): ChatMessage[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(STORAGE_LOCAL_MSGS_KEY);
+    if (!raw) return [];
+    const map = JSON.parse(raw) as Record<string, ChatMessage[]>;
+    return Array.isArray(map[convKey]) ? map[convKey] : [];
+  } catch {
+    return [];
+  }
+}
+
+function appendLocalMsgs(convKey: string, nextMsgs: ChatMessage[]) {
+  if (typeof window === "undefined") return;
+  try {
+    const raw = localStorage.getItem(STORAGE_LOCAL_MSGS_KEY);
+    const map: Record<string, ChatMessage[]> = raw ? JSON.parse(raw) : {};
+    const existing = Array.isArray(map[convKey]) ? map[convKey] : [];
+    const seen = new Set(existing.map((m) => m.id));
+    const merged = [...existing];
+    for (const m of nextMsgs) {
+      if (!seen.has(m.id)) {
+        // Strip transient blob previewUrl so it serializes cleanly
+        merged.push({
+          ...m,
+          createdAt: m.createdAt || new Date().toISOString(),
+          attachments: m.attachments?.map((a) => ({ ...a, previewUrl: null })),
+        });
+      }
+    }
+    map[convKey] = merged.slice(-40);
+    localStorage.setItem(STORAGE_LOCAL_MSGS_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 const SUGGESTED_PROMPTS = [
   "What is the social media manager doing right now?",
   "Assign a task to the social media manager to make two posts on social media about wealth building by Friday.",
@@ -281,18 +323,85 @@ export default function AIAssistantPage() {
   }, []);
 
   const loadHistory = useCallback(async (convId?: string | null) => {
-    const qs = convId ? `?conversationId=${encodeURIComponent(convId)}` : "";
+    const targetConv =
+      convId !== undefined
+        ? convId
+        : typeof window !== "undefined"
+          ? localStorage.getItem(STORAGE_CONV_KEY)
+          : null;
+    const qs = targetConv ? `?conversationId=${encodeURIComponent(targetConv)}` : "";
     const res = await fetch(`/api/ai/chat${qs}`);
     if (res.ok) {
       const data = await res.json();
       setAiProvider(data.aiProvider || (data.openaiConfigured ? "openai" : "local"));
       setWhisperEnabled(Boolean(data.whisperEnabled));
       setConversations(data.conversations || []);
-      setActiveConvId(data.activeConversationId || null);
-      setMessages(data.messages || []);
+      const resolvedId: string | null = data.activeConversationId || null;
+      setActiveConvId(resolvedId);
+      if (typeof window !== "undefined" && resolvedId) {
+        localStorage.setItem(STORAGE_CONV_KEY, resolvedId);
+      }
+
+      const dbMsgs: ChatMessage[] = data.messages || [];
+      const localKey = resolvedId || "default";
+      const localExtras = [
+        ...readLocalMsgs(localKey),
+        ...(resolvedId ? readLocalMsgs("default") : []),
+      ];
+      const dbIds = new Set(dbMsgs.map((m) => m.id));
+      const merged = [
+        ...dbMsgs,
+        ...localExtras.filter((m) => !dbIds.has(m.id)),
+      ].sort((a, b) => {
+        const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+        const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+        return ta - tb;
+      });
+      setMessages(merged);
       setRecentActions(data.recentActions || []);
     }
   }, []);
+
+  // Restore draft text & staged upload queue when returning from another tab
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const savedDraft = localStorage.getItem(STORAGE_DRAFT_KEY);
+      if (savedDraft) setInput(savedDraft);
+      const savedStaged = localStorage.getItem(STORAGE_STAGED_KEY);
+      if (savedStaged) {
+        const parsed = JSON.parse(savedStaged);
+        if (Array.isArray(parsed) && parsed.length > 0) setStagedFiles(parsed);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  // Persist draft text as you type so switching tabs never erases it
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      if (input) localStorage.setItem(STORAGE_DRAFT_KEY, input);
+      else localStorage.removeItem(STORAGE_DRAFT_KEY);
+    } catch {
+      // ignore
+    }
+  }, [input]);
+
+  // Persist staged sorting queue across tab switches
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      if (stagedFiles.length > 0) {
+        localStorage.setItem(STORAGE_STAGED_KEY, JSON.stringify(stagedFiles));
+      } else {
+        localStorage.removeItem(STORAGE_STAGED_KEY);
+      }
+    } catch {
+      // ignore
+    }
+  }, [stagedFiles]);
 
   const loadPlaybook = useCallback(async () => {
     const res = await fetch("/api/ai/playbook");
@@ -429,10 +538,14 @@ export default function AIAssistantPage() {
           .join("\n");
         const reply = `Done! I uploaded and sorted ${data.totalFilesProcessed} file${data.totalFilesProcessed === 1 ? "" : "s"} (${data.totalRecordsCreated} database records created, ${data.totalFilesArchived} files archived):\n${summaryLines}`;
 
-        setMessages((prev) => [
-          ...prev,
-          { id: `intake-done-${Date.now()}`, role: "ASSISTANT", content: reply },
-        ]);
+        const doneMsg: ChatMessage = {
+          id: `intake-done-${Date.now()}`,
+          role: "ASSISTANT",
+          content: reply,
+          createdAt: new Date().toISOString(),
+        };
+        appendLocalMsgs(activeConvId || "default", [doneMsg]);
+        setMessages((prev) => [...prev, doneMsg]);
         const spoken = `Done! I uploaded and sorted ${data.totalFilesProcessed} files into their right places.`;
         if (mode === "VOICE") speakText(spoken, true);
         else if (voiceReplyEnabled) speakText(spoken, false);
@@ -528,15 +641,15 @@ export default function AIAssistantPage() {
           previewUrl: p.file.type.startsWith("image/") ? p.previewUrl : null,
         }));
 
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `u-att-${Date.now()}`,
-            role: "USER",
-            content: trimmed,
-            attachments: attachmentBadges,
-          },
-        ]);
+        const userUploadMsg: ChatMessage = {
+          id: `u-att-${Date.now()}`,
+          role: "USER",
+          content: trimmed,
+          attachments: attachmentBadges,
+          createdAt: new Date().toISOString(),
+        };
+        appendLocalMsgs(activeConvId || "default", [userUploadMsg]);
+        setMessages((prev) => [...prev, userUploadMsg]);
         setPendingAttachments([]);
         setAnalyzingFiles(true);
 
@@ -635,10 +748,14 @@ export default function AIAssistantPage() {
           }
 
           const aiMsg = lines.join("\n");
-          setMessages((prev) => [
-            ...prev,
-            { id: `ai-intake-${Date.now()}`, role: "ASSISTANT", content: aiMsg },
-          ]);
+          const aiReplyMsg: ChatMessage = {
+            id: `ai-intake-${Date.now()}`,
+            role: "ASSISTANT",
+            content: aiMsg,
+            createdAt: new Date().toISOString(),
+          };
+          appendLocalMsgs(activeConvId || "default", [aiReplyMsg]);
+          setMessages((prev) => [...prev, aiReplyMsg]);
           if (mode === "VOICE") speakText(aiMsg, true);
           else if (voiceReplyEnabled) speakText(aiMsg, false);
         } catch {
