@@ -1,0 +1,889 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  INVITED
+}
+
+enum PropertyType {
+  SINGLE_FAMILY
+  MULTI_FAMILY
+  APARTMENT
+  DUPLEX
+  TOWNHOUSE
+  COMMERCIAL
+  MIXED_USE
+}
+
+enum PropertyStatus {
+  ACTIVE
+  UNDER_RENOVATION
+  ARCHIVED
+}
+
+enum UnitStatus {
+  OCCUPIED
+  VACANT
+  MAINTENANCE
+}
+
+enum TenantStatus {
+  ACTIVE
+  PROSPECT
+  PAST
+  EVICTION
+}
+
+enum LeaseStatus {
+  DRAFT
+  ACTIVE
+  EXPIRING
+  ENDED
+}
+
+enum Section8Status {
+  ACTIVE
+  PENDING
+  RECERTIFICATION_DUE
+  TERMINATED
+}
+
+enum InspectionResult {
+  SCHEDULED
+  PASSED
+  FAILED
+  REINSPECTION_REQUIRED
+}
+
+enum MaintenancePriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+  EMERGENCY
+}
+
+enum MaintenanceStatus {
+  NEW
+  PENDING_REVIEW
+  APPROVED
+  ASSIGNED
+  IN_PROGRESS
+  AWAITING_PARTS
+  COMPLETED
+  CANCELLED
+}
+
+enum TransactionType {
+  RENT_PAYMENT
+  SECTION8_HAP
+  TENANT_CONTRIBUTION
+  SECURITY_DEPOSIT
+  MAINTENANCE_EXPENSE
+  CONTRACTOR_PAYMENT
+  ADMIN_EXPENSE
+  OTHER_INCOME
+  OTHER_EXPENSE
+}
+
+enum TransactionStatus {
+  PENDING
+  PARTIAL
+  PAID
+  OVERDUE
+  VOID
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  REVIEW
+  COMPLETED
+  CANCELLED
+}
+
+enum DocumentCategory {
+  COMPANY
+  PROPERTY
+  TENANT
+  STAFF
+  FINANCIAL
+  MAINTENANCE
+  CONTRACT
+  SECTION8
+  MEETING
+  MARKETING
+}
+
+enum NotificationSeverity {
+  INFO
+  WARNING
+  URGENT
+}
+
+enum AuditSource {
+  USER
+  AI
+  SYSTEM
+}
+
+model Organization {
+  id             String   @id @default(uuid())
+  name           String
+  slug           String   @unique
+  logoUrl        String?
+  primaryColor   String   @default("#064E3B")
+  secondaryColor String   @default("#056B4B")
+  address        String?
+  phone          String?
+  email          String?
+  website        String?
+  timezone       String   @default("America/New_York")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  departments            Department[]
+  roles                  Role[]
+  users                  User[]
+  properties             Property[]
+  units                  PropertyUnit[]
+  tenants                Tenant[]
+  leases                 Lease[]
+  housingAuthorities     HousingAuthority[]
+  section8Records        Section8Record[]
+  section8Inspections    Section8Inspection[]
+  section8Communications Section8Communication[]
+  contractors            Contractor[]
+  maintenanceRequests    MaintenanceRequest[]
+  financialTransactions  FinancialTransaction[]
+  tasks                  Task[]
+  documents              DocumentRecord[]
+  notifications          Notification[]
+  auditLogs              AuditLog[]
+  aiConversations        AiConversation[]
+  aiActions              AiAction[]
+  aiPlaybookRules        AiPlaybookRule[]
+  meetings               Meeting[]
+  emailContacts          EmailContact[]
+  emailCampaigns         EmailCampaign[]
+  outboundComms          OutboundCommunication[]
+  worldWednesdaySessions WorldWednesdaySession[]
+  messageThreads         MessageThread[]
+  sharedFolders          SharedFolder[]
+  sharedFiles            SharedFile[]
+}
+
+model Department {
+  id             String       @id @default(uuid())
+  organizationId String
+  name           String
+  description    String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  users        User[]
+  tasks        Task[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId])
+}
+
+model Role {
+  id             String       @id @default(uuid())
+  organizationId String
+  name           String
+  slug           String
+  description    String?
+  isSystem       Boolean      @default(false)
+  permissions    String[]
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  users        User[]
+
+  @@unique([organizationId, slug])
+  @@index([organizationId])
+}
+
+model User {
+  id                  String     @id @default(uuid())
+  organizationId      String
+  email               String
+  passwordHash        String
+  fullName            String
+  phone               String?
+  avatarUrl           String?
+  jobTitle            String?
+  status              UserStatus @default(ACTIVE)
+  roleId              String
+  departmentId        String?
+  assignedPropertyIds String[]
+  lastLoginAt         DateTime?
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
+
+  organization         Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  role                 Role                    @relation(fields: [roleId], references: [id])
+  department           Department?             @relation(fields: [departmentId], references: [id])
+  managedProperties    Property[]              @relation("PropertyManager")
+  assignedMaintenance  MaintenanceRequest[]    @relation("MaintenanceAssignee")
+  recordedTransactions FinancialTransaction[]  @relation("TransactionRecorder")
+  assignedTasks        Task[]                  @relation("TaskAssignee")
+  createdTasks         Task[]                  @relation("TaskCreator")
+  uploadedDocuments    DocumentRecord[]        @relation("DocumentUploader")
+  notifications        Notification[]
+  auditLogs            AuditLog[]              @relation("AuditActor")
+  section8Comms        Section8Communication[]
+  aiConversations      AiConversation[]
+  aiActions            AiAction[]
+  hostedMeetings       Meeting[]               @relation("MeetingHost")
+  attendedMeetings     Meeting[]               @relation("MeetingAttendee")
+
+  @@unique([organizationId, email])
+  @@index([organizationId])
+  @@index([email])
+}
+
+model Property {
+  id               String         @id @default(uuid())
+  organizationId   String
+  name             String
+  propertyType     PropertyType   @default(MULTI_FAMILY)
+  addressLine1     String
+  addressLine2     String?
+  city             String
+  state            String
+  zipCode          String
+  ownershipInfo    String?
+  acquisitionDate  DateTime?
+  acquisitionPrice Decimal?       @db.Decimal(14, 2)
+  currentValue     Decimal?       @db.Decimal(14, 2)
+  status           PropertyStatus @default(ACTIVE)
+  managerId        String?
+  imageUrl         String?
+  notes            String?
+  isDemo           Boolean        @default(false)
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  organization        Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  manager             User?                  @relation("PropertyManager", fields: [managerId], references: [id])
+  units               PropertyUnit[]
+  leases              Lease[]
+  section8Inspections Section8Inspection[]
+  maintenanceRequests MaintenanceRequest[]
+  transactions        FinancialTransaction[]
+  tasks               Task[]
+
+  @@index([organizationId, status])
+  @@index([organizationId, managerId])
+}
+
+model PropertyUnit {
+  id             String     @id @default(uuid())
+  organizationId String
+  propertyId     String
+  unitNumber     String
+  bedrooms       Int        @default(1)
+  bathrooms      Decimal    @default(1) @db.Decimal(3, 1)
+  squareFeet     Int?
+  marketRent     Decimal    @db.Decimal(12, 2)
+  status         UnitStatus @default(VACANT)
+  notes          String?
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  organization        Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  property            Property               @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  leases              Lease[]
+  section8Inspections Section8Inspection[]
+  maintenanceRequests MaintenanceRequest[]
+  transactions        FinancialTransaction[]
+
+  @@unique([propertyId, unitNumber])
+  @@index([organizationId, status])
+}
+
+model Tenant {
+  id                    String       @id @default(uuid())
+  organizationId        String
+  fullName              String
+  email                 String?
+  phone                 String?
+  currentAddress        String?
+  emergencyContactName  String?
+  emergencyContactPhone String?
+  status                TenantStatus @default(ACTIVE)
+  notes                 String?
+  isDemo                Boolean      @default(false)
+  createdAt             DateTime     @default(now())
+  updatedAt             DateTime     @updatedAt
+
+  organization        Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  leases              Lease[]
+  section8Records     Section8Record[]
+  maintenanceRequests MaintenanceRequest[]
+  transactions        FinancialTransaction[]
+
+  @@index([organizationId, status])
+}
+
+model Lease {
+  id              String      @id @default(uuid())
+  organizationId  String
+  propertyId      String
+  unitId          String
+  tenantId        String
+  startDate       DateTime
+  endDate         DateTime
+  monthlyRent     Decimal     @db.Decimal(12, 2)
+  securityDeposit Decimal     @default(0) @db.Decimal(12, 2)
+  status          LeaseStatus @default(ACTIVE)
+  isSection8      Boolean     @default(false)
+  notes           String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  organization    Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  property        Property               @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  unit            PropertyUnit           @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  tenant          Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  section8Records Section8Record[]
+  transactions    FinancialTransaction[]
+
+  @@index([organizationId, status])
+  @@index([organizationId, endDate])
+}
+
+model HousingAuthority {
+  id             String   @id @default(uuid())
+  organizationId String
+  name           String
+  contactName    String?
+  email          String?
+  phone          String?
+  address        String?
+  portalUrl      String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization    Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  section8Records Section8Record[]
+
+  @@index([organizationId])
+}
+
+model Section8Record {
+  id                        String         @id @default(uuid())
+  organizationId            String
+  tenantId                  String
+  leaseId                   String
+  housingAuthorityId        String
+  voucherNumber             String
+  hapAmount                 Decimal        @db.Decimal(12, 2)
+  tenantPortion             Decimal        @db.Decimal(12, 2)
+  contractStartDate         DateTime
+  contractEndDate           DateTime
+  annualRecertificationDate DateTime
+  rentReasonablenessStatus  String         @default("Verified")
+  status                    Section8Status @default(ACTIVE)
+  notes                     String?
+  createdAt                 DateTime       @default(now())
+  updatedAt                 DateTime       @updatedAt
+
+  organization     Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  tenant           Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  lease            Lease                   @relation(fields: [leaseId], references: [id], onDelete: Cascade)
+  housingAuthority HousingAuthority        @relation(fields: [housingAuthorityId], references: [id])
+  inspections      Section8Inspection[]
+  communications   Section8Communication[]
+
+  @@index([organizationId, status])
+  @@index([organizationId, annualRecertificationDate])
+}
+
+model Section8Inspection {
+  id               String           @id @default(uuid())
+  organizationId   String
+  section8RecordId String
+  propertyId       String
+  unitId           String?
+  scheduledDate    DateTime
+  completedDate    DateTime?
+  inspectorName    String?
+  result           InspectionResult @default(SCHEDULED)
+  notes            String?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  section8Record Section8Record @relation(fields: [section8RecordId], references: [id], onDelete: Cascade)
+  property       Property       @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  unit           PropertyUnit?  @relation(fields: [unitId], references: [id])
+
+  @@index([organizationId, scheduledDate])
+}
+
+model Section8Communication {
+  id               String   @id @default(uuid())
+  organizationId   String
+  section8RecordId String
+  direction        String   @default("OUTBOUND")
+  channel          String   @default("EMAIL")
+  subject          String
+  summary          String
+  recordedById     String
+  createdAt        DateTime @default(now())
+
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  section8Record Section8Record @relation(fields: [section8RecordId], references: [id], onDelete: Cascade)
+  recordedBy     User           @relation(fields: [recordedById], references: [id])
+
+  @@index([organizationId, section8RecordId])
+}
+
+model Contractor {
+  id             String   @id @default(uuid())
+  organizationId String
+  companyName    String
+  contactName    String?
+  specialty      String
+  email          String?
+  phone          String?
+  hourlyRate     Decimal? @db.Decimal(10, 2)
+  status         String   @default("ACTIVE")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization        Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  maintenanceRequests MaintenanceRequest[]
+
+  @@index([organizationId])
+}
+
+model MaintenanceRequest {
+  id                   String              @id @default(uuid())
+  organizationId       String
+  propertyId           String
+  unitId               String?
+  tenantId             String?
+  title                String
+  description          String
+  category             String              @default("General")
+  priority             MaintenancePriority @default(MEDIUM)
+  status               MaintenanceStatus   @default(NEW)
+  assignedStaffId      String?
+  assignedContractorId String?
+  scheduledDate        DateTime?
+  completedAt          DateTime?
+  estimatedCost        Decimal?            @db.Decimal(12, 2)
+  actualCost           Decimal?            @db.Decimal(12, 2)
+  notes                String?
+  isDemo               Boolean             @default(false)
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+
+  organization       Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  property           Property               @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  unit               PropertyUnit?          @relation(fields: [unitId], references: [id])
+  tenant             Tenant?                @relation(fields: [tenantId], references: [id])
+  assignedStaff      User?                  @relation("MaintenanceAssignee", fields: [assignedStaffId], references: [id])
+  assignedContractor Contractor?            @relation(fields: [assignedContractorId], references: [id])
+  transactions       FinancialTransaction[]
+
+  @@index([organizationId, status])
+  @@index([organizationId, priority])
+}
+
+model FinancialTransaction {
+  id                   String            @id @default(uuid())
+  organizationId       String
+  propertyId           String?
+  unitId               String?
+  tenantId             String?
+  leaseId              String?
+  maintenanceRequestId String?
+  type                 TransactionType
+  category             String
+  description          String
+  expectedAmount       Decimal           @db.Decimal(12, 2)
+  paidAmount           Decimal           @default(0) @db.Decimal(12, 2)
+  dueDate              DateTime
+  paidDate             DateTime?
+  status               TransactionStatus @default(PENDING)
+  referenceNumber      String?
+  recordedById         String?
+  isDemo               Boolean           @default(false)
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
+
+  organization       Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  property           Property?           @relation(fields: [propertyId], references: [id])
+  unit               PropertyUnit?       @relation(fields: [unitId], references: [id])
+  tenant             Tenant?             @relation(fields: [tenantId], references: [id])
+  lease              Lease?              @relation(fields: [leaseId], references: [id])
+  maintenanceRequest MaintenanceRequest? @relation(fields: [maintenanceRequestId], references: [id])
+  recordedBy         User?               @relation("TransactionRecorder", fields: [recordedById], references: [id])
+
+  @@index([organizationId, type, status])
+  @@index([organizationId, dueDate])
+}
+
+model Task {
+  id             String       @id @default(uuid())
+  organizationId String
+  title          String
+  description    String?
+  priority       TaskPriority @default(MEDIUM)
+  status         TaskStatus   @default(TODO)
+  assigneeId     String?
+  createdById    String
+  departmentId   String?
+  propertyId     String?
+  dueDate        DateTime?
+  completedAt    DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  assignee     User?        @relation("TaskAssignee", fields: [assigneeId], references: [id])
+  createdBy    User         @relation("TaskCreator", fields: [createdById], references: [id])
+  department   Department?  @relation(fields: [departmentId], references: [id])
+  property     Property?    @relation(fields: [propertyId], references: [id])
+
+  @@index([organizationId, status])
+  @@index([organizationId, assigneeId])
+}
+
+model DocumentRecord {
+  id             String           @id @default(uuid())
+  organizationId String
+  name           String
+  category       DocumentCategory @default(COMPANY)
+  mimeType       String
+  sizeBytes      Int
+  storagePath    String
+  entityType     String?
+  entityId       String?
+  isConfidential Boolean          @default(false)
+  version        Int              @default(1)
+  uploadedById   String
+  notes          String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  uploadedBy   User         @relation("DocumentUploader", fields: [uploadedById], references: [id])
+
+  @@index([organizationId, category])
+  @@index([organizationId, entityType, entityId])
+}
+
+model Notification {
+  id             String               @id @default(uuid())
+  organizationId String
+  userId         String
+  severity       NotificationSeverity @default(INFO)
+  category       String               @default("SYSTEM")
+  title          String
+  body           String
+  linkUrl        String?
+  readAt         DateTime?
+  createdAt      DateTime             @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, userId, readAt])
+}
+
+model AuditLog {
+  id             String      @id @default(uuid())
+  organizationId String
+  actorUserId    String?
+  source         AuditSource @default(USER)
+  action         String
+  entityType     String
+  entityId       String?
+  summary        String
+  metadataJson   String?
+  createdAt      DateTime    @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  actorUser    User?        @relation("AuditActor", fields: [actorUserId], references: [id])
+
+  @@index([organizationId, createdAt])
+  @@index([organizationId, entityType])
+}
+
+enum AiActionStatus {
+  PENDING_CONFIRMATION
+  EXECUTED
+  REJECTED
+  FAILED
+}
+
+model AiConversation {
+  id             String   @id @default(uuid())
+  organizationId String
+  userId         String
+  title          String   @default("New Conversation")
+  mode           String   @default("TEXT")
+  contextJson    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages     AiMessage[]
+  actions      AiAction[]
+
+  @@index([organizationId, userId, updatedAt])
+}
+
+model AiMessage {
+  id             String   @id @default(uuid())
+  conversationId String
+  role           String
+  content        String
+  toolCallsJson  String?
+  createdAt      DateTime @default(now())
+
+  conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}
+
+model AiAction {
+  id                   String         @id @default(uuid())
+  organizationId       String
+  conversationId       String?
+  userId               String
+  toolName             String
+  argumentsJson        String
+  requiresConfirmation Boolean        @default(false)
+  status               AiActionStatus @default(EXECUTED)
+  summary              String
+  resultJson           String?
+  confirmedAt          DateTime?
+  createdAt            DateTime       @default(now())
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  conversation AiConversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt])
+  @@index([organizationId, status])
+}
+
+model AiPlaybookRule {
+  id             String   @id @default(uuid())
+  organizationId String
+  title          String
+  category       String   @default("Operations")
+  instruction    String
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, isActive])
+}
+
+model Meeting {
+  id             String   @id @default(uuid())
+  organizationId String
+  title          String
+  description    String?
+  startTime      DateTime
+  endTime        DateTime
+  roomCode       String
+  hostUserId     String
+  attendeeUserId String?
+  attendeeNames  String?
+  status         String   @default("SCHEDULED")
+  isDemo         Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  hostUser     User         @relation("MeetingHost", fields: [hostUserId], references: [id])
+  attendeeUser User?        @relation("MeetingAttendee", fields: [attendeeUserId], references: [id])
+
+  @@index([organizationId, startTime])
+}
+
+model EmailContact {
+  id             String   @id @default(uuid())
+  organizationId String
+  fullName       String
+  email          String
+  category       String   @default("Investor")
+  groupName      String   @default("All Contacts")
+  status         String   @default("SUBSCRIBED")
+  isDemo         Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, email])
+  @@index([organizationId, groupName])
+}
+
+model EmailCampaign {
+  id             String    @id @default(uuid())
+  organizationId String
+  subject        String
+  body           String
+  targetGroup    String    @default("All Contacts")
+  recipientCount Int       @default(0)
+  deliveredCount Int       @default(0)
+  status         String    @default("SENT")
+  sentAt         DateTime?
+  createdById    String?
+  isDemo         Boolean   @default(false)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt])
+}
+
+model OutboundCommunication {
+  id             String   @id @default(uuid())
+  organizationId String
+  recipientName  String
+  recipientEmail String
+  subject        String
+  body           String
+  letterType     String   @default("GENERAL")
+  status         String   @default("SENT")
+  sentById       String?
+  sentAt         DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, sentAt])
+}
+
+model WorldWednesdaySession {
+  id             String   @id @default(uuid())
+  organizationId String
+  episodeDate    DateTime
+  streamTime     String   @default("7:00 PM EST")
+  topic          String
+  details        String
+  keyTakeaways   String?
+  platforms      String   @default("YouTube Live & Facebook Live")
+  status         String   @default("SCHEDULED")
+  isDemo         Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, episodeDate])
+}
+
+model MessageThread {
+  id               String   @id @default(uuid())
+  organizationId   String
+  title            String
+  threadType       String   @default("DIRECT") // DIRECT | CHANNEL | TENANT | ANNOUNCEMENT
+  participantNames String   @default("")
+  linkedProperty   String?
+  unreadCount      Int      @default(0)
+  isDemo           Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  messages     MessageItem[]
+
+  @@index([organizationId, updatedAt])
+}
+
+model MessageItem {
+  id             String   @id @default(uuid())
+  organizationId String
+  threadId       String
+  senderName     String
+  senderRole     String   @default("Staff")
+  senderUserId   String?
+  body           String
+  isFromOwner    Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  thread MessageThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@index([threadId, createdAt])
+}
+
+model SharedFolder {
+  id             String   @id @default(uuid())
+  organizationId String
+  name           String
+  parentId       String?
+  visibility     String   @default("ALL_STAFF") // ALL_STAFF | SPECIFIC_STAFF | ONLY_ME
+  sharedWithIds  String[] @default([])
+  passwordHash   String?
+  createdById    String
+  createdByName  String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  parent       SharedFolder?  @relation("FolderHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
+  children     SharedFolder[] @relation("FolderHierarchy")
+  files        SharedFile[]
+
+  @@index([organizationId, parentId])
+}
+
+model SharedFile {
+  id             String   @id @default(uuid())
+  organizationId String
+  folderId       String?
+  name           String
+  fileKind       String   @default("UPLOAD") // UPLOAD | TEXT_NOTE
+  mimeType       String   @default("text/plain")
+  sizeBytes      Int      @default(0)
+  storagePath    String?
+  textContent    String?
+  visibility     String   @default("ALL_STAFF") // ALL_STAFF | SPECIFIC_STAFF | ONLY_ME
+  sharedWithIds  String[] @default([])
+  passwordHash   String?
+  uploadedById   String
+  uploadedByName String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  folder       SharedFolder? @relation(fields: [folderId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, folderId])
+}
+
+
+
+

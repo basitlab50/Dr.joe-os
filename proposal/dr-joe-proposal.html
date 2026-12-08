@@ -1,0 +1,1209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MegaUP Technologies — Development Packages & Commercial Proposal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-canvas: #f5f7fb;
+      --bg-surface: #ffffff;
+      --bg-obsidian: #0a1220;
+      --bg-navy: #122036;
+      --blue: #29b6f6;
+      --blue-deep: #0284c7;
+      --blue-soft: #eff8ff;
+      --blue-border: #bae6fd;
+      --ink: #0f172a;
+      --ink-2: #475569;
+      --ink-muted: #7c8aa0;
+      --border: #e5ebf3;
+      --success: #0d9488;
+      --success-soft: #f0fdfa;
+      --radius: 20px;
+      --shadow: 0 4px 20px rgba(10, 18, 32, 0.05);
+      --shadow-lg: 0 20px 50px rgba(10, 18, 32, 0.14);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg-canvas);
+      color: var(--ink);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+    .serif { font-family: "Playfair Display", Georgia, serif; }
+
+    /* Top Sticky Header */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 12px 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand img { height: 36px; width: auto; }
+    .brand-tag {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--blue-deep);
+      background: var(--blue-soft);
+      padding: 4px 10px;
+      border-radius: 99px;
+      letter-spacing: 0.04em;
+    }
+
+    .nav-tabs {
+      display: flex;
+      gap: 6px;
+      background: #eef3f9;
+      padding: 4px;
+      border-radius: 14px;
+    }
+    .nav-tab {
+      border: none;
+      background: transparent;
+      color: var(--ink-2);
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 700;
+      padding: 9px 16px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .nav-tab.active {
+      background: var(--bg-obsidian);
+      color: #ffffff;
+      box-shadow: 0 4px 12px rgba(10, 18, 32, 0.18);
+    }
+
+    .print-btn {
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 9px 14px;
+      border-radius: 12px;
+      cursor: pointer;
+      transition: all 0.18s;
+    }
+    .print-btn:hover { border-color: var(--blue); background: var(--blue-soft); }
+
+    /* Hero Banner */
+    .hero {
+      background: radial-gradient(circle at 80% 20%, rgba(41, 182, 246, 0.22), transparent 46%),
+                  linear-gradient(150deg, #070d18 0%, #0f1e34 55%, #09111f 100%);
+      color: #ffffff;
+      padding: 52px 22px 48px;
+    }
+    .hero-inner {
+      max-width: 1180px;
+      margin: 0 auto;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 28px;
+      flex-wrap: wrap;
+    }
+    .promo-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(41, 182, 246, 0.16);
+      border: 1px solid rgba(41, 182, 246, 0.45);
+      color: #7dd3fc;
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 6px 14px;
+      border-radius: 99px;
+      letter-spacing: 0.04em;
+    }
+    .hero h1 { font-size: clamp(28px, 4vw, 42px); line-height: 1.15; margin-top: 16px; }
+    .hero p { color: #cbd5e1; max-width: 620px; margin-top: 10px; font-size: 14.5px; }
+    .hero-stats {
+      display: flex;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .hero-stat {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 16px;
+      padding: 14px 18px;
+      min-width: 165px;
+    }
+    .hero-stat .lbl { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #7dd3fc; font-weight: 700; }
+    .hero-stat .val { font-size: 17px; font-weight: 800; margin-top: 4px; color: #fff; }
+
+    /* Main Container */
+    .container {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 34px 22px 80px;
+    }
+    .section-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 22px;
+    }
+    .section-head h2 { font-size: 26px; font-weight: 800; }
+    .section-head p { color: var(--ink-2); font-size: 13.5px; max-width: 660px; margin-top: 4px; }
+
+    .view-panel { display: none; animation: fadeIn 0.25s ease; }
+    .view-panel.active { display: block; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+
+    /* Package Grid */
+    .pkg-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+      gap: 20px;
+      margin-bottom: 34px;
+    }
+    .pkg-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+      position: relative;
+    }
+    .pkg-card:hover { transform: translateY(-4px); box-shadow: var(--shadow-lg); border-color: var(--blue-border); }
+    .pkg-card.featured {
+      background: linear-gradient(155deg, #0a1322 0%, #13233b 65%, #0c1728 100%);
+      color: #ffffff;
+      border-color: rgba(41, 182, 246, 0.45);
+      box-shadow: 0 22px 50px rgba(10, 18, 32, 0.25);
+    }
+    .pkg-card.selected {
+      outline: 3px solid var(--blue);
+      outline-offset: 2px;
+    }
+    .pkg-badge {
+      display: inline-flex;
+      align-items: center;
+      font-size: 10.5px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 4px 10px;
+      border-radius: 99px;
+      background: var(--blue-soft);
+      color: var(--blue-deep);
+    }
+    .pkg-card.featured .pkg-badge {
+      background: rgba(41, 182, 246, 0.2);
+      color: #7dd3fc;
+    }
+    .pkg-title { font-size: 21px; font-weight: 800; margin-top: 12px; }
+    .pkg-sub { font-size: 12.5px; color: var(--ink-2); margin-top: 4px; }
+    .pkg-card.featured .pkg-sub { color: #cbd5e1; }
+
+    .price-box {
+      margin: 18px 0;
+      padding: 14px 16px;
+      border-radius: 14px;
+      background: #f6f9fd;
+      border: 1px solid var(--border);
+    }
+    .pkg-card.featured .price-box {
+      background: rgba(255, 255, 255, 0.06);
+      border-color: rgba(255, 255, 255, 0.14);
+    }
+    .price-normal {
+      font-size: 13px;
+      color: var(--ink-muted);
+      text-decoration: line-through;
+      font-weight: 600;
+    }
+    .pkg-card.featured .price-normal { color: #94a3b8; }
+    .price-promo-row {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      margin-top: 2px;
+    }
+    .price-promo { font-size: 34px; font-weight: 800; letter-spacing: -0.02em; }
+    .price-save {
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--success);
+      background: var(--success-soft);
+      padding: 3px 8px;
+      border-radius: 99px;
+    }
+    .pkg-card.featured .price-save {
+      background: rgba(41, 182, 246, 0.22);
+      color: #7dd3fc;
+    }
+    .price-inst-hint { font-size: 11.5px; color: var(--ink-muted); margin-top: 4px; }
+    .pkg-card.featured .price-inst-hint { color: #94a3b8; }
+
+    .pkg-highlights {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-bottom: 20px;
+      font-size: 13px;
+    }
+    .pkg-highlights li {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .chk {
+      color: var(--blue-deep);
+      font-weight: 800;
+      flex-shrink: 0;
+    }
+    .pkg-card.featured .chk { color: var(--blue); }
+
+    .pkg-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .btn {
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 700;
+      padding: 11px 12px;
+      border-radius: 12px;
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--ink);
+      transition: all 0.16s ease;
+      text-align: center;
+    }
+    .btn:hover { border-color: var(--blue); background: var(--blue-soft); }
+    .btn-dark { background: var(--bg-obsidian); color: #fff; border-color: var(--bg-obsidian); }
+    .btn-dark:hover { background: #182740; border-color: #182740; }
+    .btn-blue { background: var(--blue); color: #061321; border-color: var(--blue); }
+    .btn-blue:hover { background: #38bdf8; }
+    .pkg-card.featured .btn-ghost {
+      background: rgba(255, 255, 255, 0.08);
+      color: #fff;
+      border-color: rgba(255, 255, 255, 0.22);
+    }
+    .pkg-card.featured .btn-ghost:hover { background: rgba(41, 182, 246, 0.2); border-color: var(--blue); }
+    .btn-full { grid-column: 1 / -1; margin-top: 2px; }
+
+    /* Comparison Table */
+    .card-box {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px;
+      box-shadow: var(--shadow);
+      margin-bottom: 28px;
+    }
+    .card-box h3 { font-size: 18px; font-weight: 800; margin-bottom: 14px; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 11px 14px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-muted); background: #f8fafd; }
+    td.center, th.center { text-align: center; }
+    .yes { color: var(--blue-deep); font-weight: 800; font-size: 15px; }
+    .no { color: #cbd5e1; }
+
+    /* Interactive Add-Ons */
+    .addon-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .addon-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 14px;
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      background: #f9fbfd;
+      cursor: pointer;
+      transition: all 0.16s;
+    }
+    .addon-item:hover { border-color: var(--blue); background: var(--blue-soft); }
+    .addon-item.checked { border-color: var(--blue-deep); background: var(--blue-soft); box-shadow: 0 0 0 1px var(--blue-deep); }
+    .addon-name { font-size: 12.5px; font-weight: 700; }
+    .addon-price { font-size: 12.5px; font-weight: 800; color: var(--blue-deep); white-space: nowrap; }
+    .addon-summary {
+      margin-top: 16px;
+      padding: 14px 18px;
+      border-radius: 14px;
+      background: var(--bg-obsidian);
+      color: #fff;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    /* Terms & Approval Grid */
+    .two-col {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 20px;
+    }
+    .terms-list { list-style: none; display: flex; flex-direction: column; gap: 8px; font-size: 13px; color: var(--ink-2); }
+    .terms-list li::before { content: "• "; color: var(--blue-deep); font-weight: 800; }
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin-top: 14px;
+    }
+    .field label { display: block; font-size: 11.5px; font-weight: 700; color: var(--ink-2); margin-bottom: 5px; }
+    .field input, .field select {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: #f8fafd;
+      font-family: inherit;
+      font-size: 13px;
+      color: var(--ink);
+    }
+
+    /* Modal / Slide-Over Drawer */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(7, 13, 24, 0.65);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-panel {
+      background: #ffffff;
+      width: min(820px, 100%);
+      max-height: 90vh;
+      border-radius: 24px;
+      overflow: hidden;
+      box-shadow: 0 30px 80px rgba(0, 0, 0, 0.35);
+      display: flex;
+      flex-direction: column;
+      animation: fadeIn 0.2s ease;
+    }
+    .modal-head {
+      background: var(--bg-obsidian);
+      color: #fff;
+      padding: 20px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 14px;
+      flex-shrink: 0;
+    }
+    .modal-close {
+      background: rgba(255, 255, 255, 0.12);
+      border: none;
+      color: #fff;
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      font-size: 18px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .modal-body {
+      padding: 22px 24px 28px;
+      flex: 1 1 auto;
+      min-height: 0;
+      max-height: calc(90vh - 110px);
+      overflow-y: auto;
+      display: block;
+    }
+    .feature-acc {
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      margin-bottom: 12px;
+    }
+    .feature-acc summary {
+      padding: 13px 16px;
+      font-weight: 800;
+      font-size: 13.5px;
+      cursor: pointer;
+      background: #f8fafd;
+      list-style: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .feature-acc summary::after { content: "+"; color: var(--blue-deep); font-size: 18px; font-weight: 700; }
+    .feature-acc[open] summary::after { content: "−"; }
+    .feature-acc ul {
+      padding: 12px 18px 14px 32px;
+      font-size: 13px;
+      color: var(--ink-2);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      background: #fff;
+    }
+
+    .inst-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 12px;
+    }
+    .inst-card {
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px;
+      background: #f8fafd;
+    }
+    .inst-card.best {
+      background: var(--bg-obsidian);
+      color: #fff;
+      border-color: var(--blue);
+    }
+    .inst-card .tag { font-size: 10.5px; font-weight: 800; text-transform: uppercase; color: var(--blue-deep); }
+    .inst-card.best .tag { color: #7dd3fc; }
+    .inst-card .tot { font-size: 26px; font-weight: 800; margin-top: 6px; }
+    .inst-card .meta { font-size: 12px; color: var(--ink-2); margin-top: 8px; line-height: 1.5; }
+    .inst-card.best .meta { color: #cbd5e1; }
+
+    @media print {
+      .topbar, .print-btn, .pkg-actions { display: none !important; }
+      .view-panel { display: block !important; page-break-before: auto; }
+      body { background: #fff; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Sticky Top Navigation -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span style="font-size: 17px; font-weight: 800; letter-spacing: -0.02em; color: var(--bg-obsidian);">MegaUP <span style="color: var(--blue-deep);">Technologies</span></span>
+        <span class="brand-tag">Commercial Rate Card · USD</span>
+      </div>
+
+      <nav class="nav-tabs" aria-label="Proposal Sections">
+        <button class="nav-tab active" data-tab="mgmt">1. Management System</button>
+        <button class="nav-tab" data-tab="mobile">2. Mobile App (iOS & Android)</button>
+        <button class="nav-tab" data-tab="terms">3. Terms & Approval</button>
+      </nav>
+
+      <button class="print-btn" onclick="window.print()">Print / Save PDF</button>
+    </div>
+  </header>
+
+  <!-- Hero Section -->
+  <section class="hero">
+    <div class="hero-inner">
+      <div>
+        <span class="promo-pill">BLACK FRIDAY 50% OFF · 30 NOV – 13 DEC 2026</span>
+        <h1 class="serif">MegaUP Technologies — Complete Digital Solution</h1>
+        <p>
+          Two separate, independently selectable development projects: a private web-based Management System for leadership & authorised staff, and a public-facing iOS & Android Mobile Application for residents, students, and members.
+        </p>
+      </div>
+      <div class="hero-stats">
+        <div class="hero-stat">
+          <div class="lbl">Management System</div>
+          <div class="val">From $2,000</div>
+        </div>
+        <div class="hero-stat">
+          <div class="lbl">Mobile App</div>
+          <div class="val">From $2,500</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <main class="container">
+
+    <!-- ==================== PART ONE: MANAGEMENT SYSTEM ==================== -->
+    <section id="tab-mgmt" class="view-panel active">
+      <div class="section-head">
+        <div>
+          <h2>Part One: Private Management System</h2>
+          <p>Secure web-based platform for leadership & authorised staff to manage properties, tenants, rent, finances, courses, store, AI, and operations.</p>
+        </div>
+      </div>
+
+      <div id="mgmt-cards" class="pkg-grid"></div>
+
+      <!-- Optional Add-Ons -->
+      <div class="card-box">
+        <h3>Optional Management System Add-Ons (One-Time Development)</h3>
+        <p style="font-size: 13px; color: var(--ink-2); margin-bottom: 12px;">
+          Start with Standard and add any module now or later. Click modules below to calculate your custom add-on subtotal (add-ons are separately priced and do not receive an extra Black Friday discount).
+        </p>
+        <div id="addons-list" class="addon-grid"></div>
+        <div class="addon-summary">
+          <div>
+            <div style="font-size: 11px; color: #7dd3fc; font-weight: 700; letter-spacing: 0.06em;">SELECTED ADD-ONS</div>
+            <div id="addon-names" style="font-size: 13px; color: #e2e8f0; margin-top: 2px;">None selected yet</div>
+          </div>
+          <div style="text-align: right;">
+            <div style="font-size: 11px; color: #94a3b8;">Add-Ons Subtotal</div>
+            <div id="addon-total" style="font-size: 22px; font-weight: 800; color: #29b6f6;">$0</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Comparison Table -->
+      <div class="card-box">
+        <h3>Management System Package Comparison</h3>
+        <div class="table-wrap">
+          <table id="mgmt-compare"></table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== PART TWO: MOBILE APP ==================== -->
+    <section id="tab-mobile" class="view-panel">
+      <div class="section-head">
+        <div>
+          <h2>Part Two: Public Customer & Tenant Mobile App</h2>
+          <p>Native-grade iOS & Android application uniting General Users, Students, Members, and Verified Tenants under one account system.</p>
+        </div>
+      </div>
+
+      <div id="mobile-cards" class="pkg-grid"></div>
+
+      <!-- Optional Mobile App Add-Ons -->
+      <div class="card-box">
+        <h3>Optional Mobile App Add-Ons (One-Time Development)</h3>
+        <p style="font-size: 13px; color: var(--ink-2); margin-bottom: 12px;">
+          Start with Standard and add any mobile feature module now or later. Click modules below to calculate your custom mobile add-on subtotal (add-ons are separately priced and do not receive an extra Black Friday discount).
+        </p>
+        <div id="mobile-addons-list" class="addon-grid"></div>
+        <div class="addon-summary">
+          <div>
+            <div style="font-size: 11px; color: #7dd3fc; font-weight: 700; letter-spacing: 0.06em;">SELECTED MOBILE ADD-ONS</div>
+            <div id="mobile-addon-names" style="font-size: 13px; color: #e2e8f0; margin-top: 2px;">None selected yet</div>
+          </div>
+          <div style="text-align: right;">
+            <div style="font-size: 11px; color: #94a3b8;">Mobile Add-Ons Subtotal</div>
+            <div id="mobile-addon-total" style="font-size: 22px; font-weight: 800; color: #29b6f6;">$0</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card-box">
+        <h3>Mobile App Package Comparison</h3>
+        <div class="table-wrap">
+          <table id="mobile-compare"></table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== PART THREE–FIVE: TERMS & APPROVAL ==================== -->
+    <section id="tab-terms" class="view-panel">
+      <div class="section-head">
+        <div>
+          <h2>General Project Terms, Running Costs & Client Approval</h2>
+          <p>Clear scope, transparent running costs, Black Friday booking window (30 November – 13 December 2026), and sign-off sheet.</p>
+        </div>
+      </div>
+
+      <div class="two-col" style="margin-bottom: 24px;">
+        <div class="card-box" style="margin-bottom: 0;">
+          <h3>Part Three: General Project Terms</h3>
+          <ul class="terms-list">
+            <li><strong>Commencement:</strong> Development starts after signing the agreement and clearing the initial payment.</li>
+            <li><strong>Instalments:</strong> 12-month adds $2,000; 24-month adds $4,000 (subject to approval). 40% deposit upfront, 60% split into equal monthly payments.</li>
+            <li><strong>Scope of Work:</strong> Features outside the chosen package require a separate quotation.</li>
+            <li><strong>Testing & Delivery:</strong> Agreed milestones, QA testing, plus App Store & Google Play submission support for the mobile app.</li>
+            <li><strong>Ownership & Handover:</strong> Source-code ownership and handover conditions confirmed in the development agreement.</li>
+          </ul>
+        </div>
+
+        <div class="card-box" style="margin-bottom: 0;">
+          <h3>Part Four: Excluded Running Costs</h3>
+          <ul class="terms-list">
+            <li>Cloud hosting, database services, file storage & automated backups.</li>
+            <li>AI model usage and voice-processing charges.</li>
+            <li>Email and SMS notification charges.</li>
+            <li>Payment gateway transaction fees.</li>
+            <li>Apple Developer & Google Play developer membership fees.</li>
+            <li>Third-party video meeting and live-streaming services.</li>
+            <li>Ongoing technical support, maintenance & future integrations.</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- Client Selection & Approval Form -->
+      <div class="card-box">
+        <h3>Client Selection & Approval</h3>
+        <p style="font-size: 13px; color: var(--ink-2);">
+          Select either project independently or choose both (combined package pricing to be discussed and quoted separately).
+        </p>
+
+        <div class="form-grid">
+          <div class="field">
+            <label>Client / Organization Name</label>
+            <input id="ap-name" placeholder="Enter client or organization name" />
+          </div>
+          <div class="field">
+            <label>Management System Package</label>
+            <select id="ap-mgmt">
+              <option value="None">Not Selected</option>
+              <option value="Standard — $2,000">Standard — $2,000 (Promo)</option>
+              <option value="Business — $2,500">Business — $2,500 (Promo)</option>
+              <option value="Corporate — $3,000" selected>Corporate — $3,000 (Promo)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Mobile App Package</label>
+            <select id="ap-mobile">
+              <option value="None">Not Selected</option>
+              <option value="Standard — $2,500">Standard — $2,500 (Promo)</option>
+              <option value="Business — $3,000">Business — $3,000 (Promo)</option>
+              <option value="Corporate — $3,500" selected>Corporate — $3,500 (Promo)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Preferred Payment Arrangement</label>
+            <select id="ap-pay">
+              <option value="Upfront Promotional Payment">Upfront Promotional Payment</option>
+              <option value="12-Month Instalment Plan (40% Deposit)">12-Month Instalment Plan (40% Deposit)</option>
+              <option value="24-Month Instalment Plan (40% Deposit)">24-Month Instalment Plan (40% Deposit)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Additional Modules Required</label>
+            <input id="ap-addons" placeholder="Selected optional modules appear here" />
+          </div>
+          <div class="field">
+            <label>Date</label>
+            <input id="ap-date" type="date" value="2026-12-01" />
+          </div>
+        </div>
+
+        <div style="margin-top: 22px; padding-top: 16px; border-top: 1px dashed var(--border); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;">
+          <div style="font-size: 13px; color: var(--ink-2);">
+            Client Signature: _______________________________________
+          </div>
+          <button class="btn btn-blue" onclick="window.print()" style="padding: 12px 22px;">
+            Print / Export Approval PDF
+          </button>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Interactive Details / Instalment Modal -->
+  <div id="modal" class="modal-backdrop" onclick="if(event.target===this) closeModal()">
+    <div class="modal-panel">
+      <div class="modal-head">
+        <div>
+          <div id="m-kicker" style="font-size: 11px; font-weight: 700; color: #7dd3fc; letter-spacing: 0.08em; text-transform: uppercase;"></div>
+          <h3 id="m-title" style="font-size: 21px; font-weight: 800; margin-top: 4px;"></h3>
+          <div id="m-sub" style="font-size: 12.5px; color: #cbd5e1; margin-top: 3px;"></div>
+        </div>
+        <button class="modal-close" onclick="closeModal()" aria-label="Close">&times;</button>
+      </div>
+      <div id="m-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <script>
+    const MGMT_PACKAGES = [
+      {
+        id: "mgmt-standard",
+        name: "Standard Management System",
+        tier: "Standard",
+        badge: "Core Operations",
+        normal: 4000,
+        promo: 2000,
+        tagline: "Essential property, tenant, rent, maintenance & document control.",
+        highlights: [
+          "Main Dashboard & Property/Unit Registry",
+          "Tenant Management & App Invitations",
+          "Rent Ledger, Payments & Receipts",
+          "Maintenance Dispatch & Photo Tracking",
+          "Document Vault, Basic Staff & Reports",
+        ],
+        instalments: {
+          m12: { total: 4000, deposit: 1600, monthly: 200 },
+          m24: { total: 6000, deposit: 2400, monthly: 150 },
+        },
+        sections: [
+          { title: "A. Main Dashboard", items: ["Total properties and units", "Occupied and vacant properties", "Total registered tenants", "Rent collected and outstanding", "Upcoming rent payments", "Pending maintenance requests", "Important alerts and notifications"] },
+          { title: "B. Property Management", items: ["Register properties and units", "Upload property photos and descriptions", "Record addresses and property details", "Set rent amounts and payment dates", "Track occupied and vacant units"] },
+          { title: "C. Tenant Management", items: ["Register and manage tenants", "Invite tenants to the mobile app", "Assign tenants to properties and units", "Record tenancy start and end dates", "Store tenant contact information", "View tenant payment and tenancy history"] },
+          { title: "D. Rent & Payment Management", items: ["Configure rent amounts and due dates", "Track payments and outstanding balances", "View tenant rent ledgers", "Record and verify payments", "Generate payment receipts", "View payment history"] },
+          { title: "E. Maintenance Management", items: ["Receive maintenance requests from tenants", "Review and approve requests", "Assign jobs to staff", "Track job progress and completion", "Upload maintenance photos", "Maintain maintenance history"] },
+          { title: "F. Documents Management", items: ["Upload tenancy agreements", "Store tenant and property documents", "Upload receipts and notices", "Organise documents by tenant and property", "Control document access"] },
+          { title: "G. Basic Staff Management", items: ["Create staff accounts", "Assign property managers", "Set basic access permissions", "Assign staff to properties"] },
+          { title: "H. Communication & Notifications", items: ["Send announcements to tenants", "Send rent reminders", "Notify tenants about maintenance updates", "Send important property notices"] },
+          { title: "I. Basic Reports", items: ["Property occupancy reports", "Rent collection reports", "Outstanding rent reports", "Tenant records & maintenance summaries"] },
+        ],
+      },
+      {
+        id: "mgmt-business",
+        name: "Business Management System",
+        tier: "Business",
+        badge: "Growth & Revenue",
+        normal: 5000,
+        promo: 2500,
+        tagline: "Everything in Standard plus Financials, Academy, Store, Consultations & Memberships.",
+        highlights: [
+          "Everything in Standard Management System",
+          "Advanced Financial Reporting & Exports",
+          "Inspections, Lease Renewals & Role-Based Staff",
+          "Academy, Online Store & Consultation Management",
+          "Membership Plans & Revenue Reports",
+        ],
+        instalments: {
+          m12: { total: 4500, deposit: 1800, monthly: 225 },
+          m24: { total: 6500, deposit: 2600, monthly: 162.5 },
+        },
+        sections: [
+          { title: "Includes All Standard Features (A–I)", items: ["Full Main Dashboard, Property, Tenant, Rent, Maintenance, Documents, Staff & Basic Reports."] },
+          { title: "A. Advanced Financial Management", items: ["Track rental income and expenses", "Record property-related expenditure", "Monthly & annual financial reports and statements", "Payment reconciliation & income by property", "Export financial reports"] },
+          { title: "B. Advanced Staff Management", items: ["Create multiple staff roles", "Assign staff to different properties", "Role-based permissions", "Assign tasks and track staff performance"] },
+          { title: "C. Inspections & Property Reviews", items: ["Schedule property inspections & assign inspectors", "Inspection reminders", "Upload inspection photos & reports", "Record property conditions & track issues"] },
+          { title: "D. Lease & Renewal Management", items: ["Track tenancy expiry dates & renewal reminders", "Manage renewal requests & new tenancy terms", "Track move-out notifications & store renewal agreements"] },
+          { title: "E. Academy & Course Management", items: ["Create & publish courses with videos and materials", "Course prices, categories & bundles", "Student enrolments, progress, quizzes, assignments & certificates", "Course sales and revenue tracking"] },
+          { title: "F. Online Store Management", items: ["Add/manage physical & digital products", "Product images, pricing & availability", "Customer orders, payments, fulfilment & downloads"] },
+          { title: "G. Consultation & Booking Management", items: ["Configure services, pricing & schedules", "Approve, reschedule or cancel appointments", "Track consultation payments"] },
+          { title: "H. Membership Management", items: ["Create monthly/annual membership plans & benefits", "Active/expired members & subscription payments"] },
+          { title: "I. Advanced Reporting", items: ["Financial, property, staff, course, store, consultation & membership reports"] },
+        ],
+      },
+      {
+        id: "mgmt-corporate",
+        name: "Corporate Management System",
+        tier: "Corporate",
+        badge: "Complete Flagship",
+        featured: true,
+        normal: 6000,
+        promo: 3000,
+        tagline: "Complete executive operating system with AI Management, Automation, Events & Audit.",
+        highlights: [
+          "Everything in Business Management System",
+          "AI Assistant & Knowledge Base Management",
+          "Coaching, Events, Masterclasses & Community",
+          "Advanced Workflow Automations & Alerts",
+          "Corporate Analytics, Security & Audit Logs",
+        ],
+        instalments: {
+          m12: { total: 5000, deposit: 2000, monthly: 250 },
+          m24: { total: 7000, deposit: 2800, monthly: 175 },
+        },
+        sections: [
+          { title: "Includes All Business & Standard Features", items: ["Complete property, financial, academy, store, consultations, and membership management."] },
+          { title: "A. AI Assistant Management", items: ["Configure and manage the AI assistant", "Upload approved knowledge documents & FAQs", "Update AI knowledge base & usage limits", "Review AI usage statistics & performance"] },
+          { title: "B. Coaching & Mentorship Management", items: ["Create individual & group coaching programmes", "Manage applications, enrolments & schedules", "Upload learning materials & track progress"] },
+          { title: "C. Events & Masterclass Management", items: ["Create free or paid workshops & masterclasses", "Manage participants, reminders & live access", "Upload recordings/replays & track attendance"] },
+          { title: "D. Community Management", items: ["Manage user communities & discussion groups", "Moderate posts/comments & review reported content", "Manage announcements & community access"] },
+          { title: "E. Advanced Automation", items: ["Automated rent, lease-expiry, maintenance, inspection, membership & event alerts", "Configurable operational workflows"] },
+          { title: "F. Corporate Analytics", items: ["Consolidated business dashboard & property-by-property performance", "Income/expense, rent collection, occupancy, course, store & staff analytics", "Custom reporting & data exports"] },
+          { title: "G. Advanced Security & Audit", items: ["Detailed staff activity & financial change logs", "Advanced RBAC & administrative access controls", "Security alerts, audit history & backup/recovery"] },
+        ],
+      },
+    ];
+
+    const MOBILE_PACKAGES = [
+      {
+        id: "mob-standard",
+        name: "Standard Mobile App",
+        tier: "Standard",
+        badge: "iOS & Android",
+        normal: 5000,
+        promo: 2500,
+        tagline: "Unified resident & general user mobile app with Tenant Portal and Online Store.",
+        highlights: [
+          "Native-grade iOS & Android App",
+          "Home Dashboard & Executive Brand Profile",
+          "Full Tenant Portal (Rent, Receipts, Repairs, Docs)",
+          "Online Store, Cart & Order History",
+          "Notifications & Account Management",
+        ],
+        instalments: {
+          m12: { total: 4500, deposit: 1800, monthly: 225 },
+          m24: { total: 6500, deposit: 2600, monthly: 162.5 },
+        },
+        sections: [
+          { title: "A. Home Dashboard", items: ["Welcome screen & user profile", "Brand & founder introduction", "Featured services & products", "Quick access to tenant services", "Notifications and recent activity"] },
+          { title: "B. User Registration & Login", items: ["Account creation & secure login", "Email & phone verification", "Password recovery & profile management"] },
+          { title: "C. General User Access", items: ["Browse founder/brand profile & services", "Online store, product details, cart, checkout & order history"] },
+          { title: "D. Tenant Access", items: ["Tenant dashboard, assigned property & unit", "Rent amounts, due dates, balances, payment history & receipts", "Submit & track maintenance requests", "Tenancy documents & property announcements"] },
+          { title: "E. Brand & Founder Profile", items: ["Biography, photo, introduction, expertise, achievements, contact & social links"] },
+          { title: "F & G. Notifications & Account", items: ["Rent, payment, maintenance & property notifications", "Edit profile, password, preferences & secure logout"] },
+        ],
+      },
+      {
+        id: "mob-business",
+        name: "Business Mobile App",
+        tier: "Business",
+        badge: "AI + Academy",
+        normal: 6000,
+        promo: 3000,
+        tagline: "Everything in Standard plus AI Text & Voice Assistant, Online Academy & Memberships.",
+        highlights: [
+          "Everything in Standard Mobile App",
+          "AI Text & Interactive Voice Assistant",
+          "Full Online Academy (Videos, Quizzes, Certificates)",
+          "Customer Membership Subscriptions",
+          "Enhanced Tenant Communication & Documents",
+        ],
+        instalments: {
+          m12: { total: 5000, deposit: 2000, monthly: 250 },
+          m24: { total: 7000, deposit: 2800, monthly: 175 },
+        },
+        sections: [
+          { title: "A. AI Assistant (Text & Voice)", items: ["AI-powered text assistant & interactive voice assistant", "Real estate, property management & business education", "Approved knowledge base integration", "Conversation history & saved chats"] },
+          { title: "B. Academy & Online Learning", items: ["Course catalogue, categories, free & paid courses, bundles & discounts", "Video lessons, materials, multiple enrolments & progress tracking", "Quizzes, assignments, completion certificates & My Learning dashboard"] },
+          { title: "C. Membership", items: ["Monthly & annual subscription plans", "Upgrade, downgrade, renewal & cancellation management", "Exclusive member content"] },
+          { title: "D. Enhanced Tenant Experience", items: ["Improved tenant communication, enhanced document access & detailed payment history"] },
+        ],
+      },
+      {
+        id: "mob-corporate",
+        name: "Corporate Mobile App",
+        tier: "Corporate",
+        badge: "Complete Experience",
+        featured: true,
+        normal: 7000,
+        promo: 3500,
+        tagline: "The complete flagship app with 1-on-1 Consultations, Private Video Rooms, Coaching, Events & Community.",
+        highlights: [
+          "Everything in Business Mobile App",
+          "1-on-1 Consultation Booking & Time-Zone Calendar",
+          "Private In-App Video Meeting Rooms",
+          "Coaching, Mentorship & Live Masterclasses",
+          "Member Community & Advanced Engagement",
+        ],
+        instalments: {
+          m12: { total: 5500, deposit: 2200, monthly: 275 },
+          m24: { total: 7500, deposit: 3000, monthly: 187.5 },
+        },
+        sections: [
+          { title: "Includes All Business & Standard App Features", items: ["Tenant Portal, Store, AI Text & Voice, Full Academy, and Memberships."] },
+          { title: "A. Consultation Booking", items: ["1-on-1 investment, portfolio, strategy & mentorship consultations", "Availability calendar with international time-zone support", "Online payments, reminders, rescheduling, cancellations & history"] },
+          { title: "B. Private Video Meetings", items: ["Private audio & video sessions with scheduled links", "Waiting room, camera/mic controls & screen sharing", "Automatic meeting reminders"] },
+          { title: "C. Coaching & Mentorship", items: ["Individual & group programmes catalogue", "Applications, enrolments, schedules, materials & progress tracking"] },
+          { title: "D. Events & Masterclasses", items: ["Free & paid workshops, calendar & reminders", "Live-session access, replays & event materials"] },
+          { title: "E. Community", items: ["Member profiles, discussion feed, posts, comments, likes & groups", "Networking, announcements & moderation/reporting"] },
+          { title: "F. Advanced Engagement", items: ["Enhanced push notifications, personalised recommendations & rich activity"] },
+        ],
+      },
+    ];
+
+    const ADDONS = [
+      { name: "Inspection Management", price: 1000, tier: "Basic" },
+      { name: "Lease Renewal Management", price: 1000, tier: "Basic" },
+      { name: "Advanced Staff Management", price: 1000, tier: "Basic" },
+      { name: "Consultation & Booking Management", price: 1000, tier: "Basic" },
+      { name: "Membership Management", price: 1000, tier: "Basic" },
+      { name: "Events & Masterclass Management", price: 1000, tier: "Basic" },
+      { name: "Community Management", price: 1000, tier: "Basic" },
+      { name: "Academy & Course Management", price: 1500, tier: "Advanced" },
+      { name: "Online Store Management", price: 1500, tier: "Advanced" },
+      { name: "Advanced Financial Reporting", price: 1500, tier: "Advanced" },
+      { name: "Coaching & Mentorship Management", price: 1500, tier: "Advanced" },
+      { name: "Advanced Workflow Automation", price: 1500, tier: "Advanced" },
+      { name: "AI Management (Knowledge Base, Config & Monitoring)", price: 2000, tier: "AI" },
+    ];
+
+    const MOBILE_ADDONS = [
+      { name: "Membership & Subscription Features", price: 1500, tier: "Standard Add-On" },
+      { name: "Consultation & Appointment Booking", price: 1500, tier: "Standard Add-On" },
+      { name: "Private Video Meetings", price: 1500, tier: "Standard Add-On" },
+      { name: "Coaching & Mentorship", price: 1500, tier: "Standard Add-On" },
+      { name: "Events & Masterclasses", price: 1500, tier: "Standard Add-On" },
+      { name: "Community & Networking", price: 1500, tier: "Standard Add-On" },
+      { name: "Advanced User Engagement & Notifications", price: 1500, tier: "Standard Add-On" },
+      { name: "Academy & Course Management", price: 2000, tier: "Advanced Add-On" },
+      { name: "Advanced Automation", price: 2000, tier: "Advanced Add-On" },
+      { name: "AI Assistant Management", price: 2500, tier: "AI Add-On" },
+    ];
+
+    const MGMT_COMPARE = [
+      ["Main dashboard", "✓", "✓", "✓"],
+      ["Property & Tenant management", "✓", "✓", "✓"],
+      ["Rent, Maintenance & Documents", "✓", "✓", "✓"],
+      ["Staff management", "Basic", "Advanced", "Advanced"],
+      ["Tenant communication & Basic reports", "✓", "✓", "✓"],
+      ["Advanced financial reporting", "—", "✓", "✓"],
+      ["Property inspections & Lease renewals", "—", "✓", "✓"],
+      ["Academy, Online store, Consultations & Memberships", "—", "✓", "✓"],
+      ["AI assistant management", "—", "—", "✓"],
+      ["Coaching, Events & Community management", "—", "—", "✓"],
+      ["Advanced automation, Corporate analytics & Audit", "—", "—", "✓"],
+    ];
+
+    const MOBILE_COMPARE = [
+      ["iOS & Android app", "✓", "✓", "✓"],
+      ["User registration, General & Tenant access", "✓", "✓", "✓"],
+      ["Property, Rent, Maintenance & Online store", "✓", "✓", "✓"],
+      ["AI assistant (Text & Voice)", "—", "✓", "✓"],
+      ["Online Academy & Memberships", "—", "✓", "✓"],
+      ["1-on-1 Consultations & Private Video Meetings", "—", "—", "✓"],
+      ["Coaching, Events & Masterclasses", "—", "—", "✓"],
+      ["Member Community & Advanced engagement", "—", "—", "✓"],
+    ];
+
+    const fmt = (n) => "$" + (Number.isInteger(n) ? n.toLocaleString("en-US") : n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+    const selectedAddons = new Set();
+    const selectedMobileAddons = new Set();
+
+    function renderPackages(list, containerId, kind) {
+      const wrap = document.getElementById(containerId);
+      wrap.innerHTML = list.map((p) => `
+        <article class="pkg-card ${p.featured ? "featured" : ""}">
+          <div>
+            <span class="pkg-badge">${p.badge}</span>
+            <h3 class="pkg-title">${p.tier}</h3>
+            <p class="pkg-sub">${p.tagline}</p>
+
+            <div class="price-box">
+              <div class="price-normal">Normal price: ${fmt(p.normal)}</div>
+              <div class="price-promo-row">
+                <span class="price-promo">${fmt(p.promo)}</span>
+                <span class="price-save">50% OFF</span>
+              </div>
+              <div class="price-inst-hint">Or from ${fmt(p.instalments.m24.monthly)}/mo on 24-month plan</div>
+            </div>
+
+            <ul class="pkg-highlights">
+              ${p.highlights.map((h) => `<li><span class="chk">✓</span><span>${h}</span></li>`).join("")}
+            </ul>
+          </div>
+
+          <div class="pkg-actions">
+            <button class="btn ${p.featured ? "btn-ghost" : ""}" onclick="openFeatures('${p.id}')">View Full Features</button>
+            <button class="btn ${p.featured ? "btn-ghost" : ""}" onclick="openInstalments('${p.id}')">Instalment Plan</button>
+            <button class="btn ${p.featured ? "btn-blue" : "btn-dark"} btn-full" onclick="selectForApproval('${kind}', '${p.tier} — ${fmt(p.promo)}')">
+              Select ${p.tier} Package
+            </button>
+          </div>
+        </article>
+      `).join("");
+    }
+
+    function renderTable(rows, cols, tableId) {
+      document.getElementById(tableId).innerHTML = `
+        <thead>
+          <tr>
+            <th>Feature</th>
+            ${cols.map((c) => `<th class="center">${c}</th>`).join("")}
+          </tr>
+        </thead>
+        <tbody>
+          ${rows.map((r) => `
+            <tr>
+              <td><strong>${r[0]}</strong></td>
+              ${r.slice(1).map((v) => `<td class="center ${v === "✓" ? "yes" : v === "—" ? "no" : ""}">${v}</td>`).join("")}
+            </tr>
+          `).join("")}
+        </tbody>
+      `;
+    }
+
+    function syncApprovalAddons() {
+      const mgmtChosen = [...selectedAddons].map((i) => `Mgmt: ${ADDONS[i].name} (${fmt(ADDONS[i].price)})`);
+      const mobChosen = [...selectedMobileAddons].map((i) => `App: ${MOBILE_ADDONS[i].name} (${fmt(MOBILE_ADDONS[i].price)})`);
+      document.getElementById("ap-addons").value = [...mgmtChosen, ...mobChosen].join(", ");
+    }
+
+    function renderAddons() {
+      const wrap = document.getElementById("addons-list");
+      wrap.innerHTML = ADDONS.map((a, i) => `
+        <div class="addon-item ${selectedAddons.has(i) ? "checked" : ""}" onclick="toggleAddon(${i})">
+          <div>
+            <div style="font-size:10px; font-weight:700; color:var(--ink-muted); text-transform:uppercase;">${a.tier} Module</div>
+            <div class="addon-name">${a.name}</div>
+          </div>
+          <div class="addon-price">${fmt(a.price)}</div>
+        </div>
+      `).join("");
+
+      const chosen = [...selectedAddons].map((i) => ADDONS[i]);
+      const sum = chosen.reduce((s, a) => s + a.price, 0);
+      document.getElementById("addon-total").textContent = fmt(sum);
+      document.getElementById("addon-names").textContent =
+        chosen.length ? chosen.map((a) => a.name).join(" • ") : "None selected yet";
+      syncApprovalAddons();
+    }
+
+    function renderMobileAddons() {
+      const wrap = document.getElementById("mobile-addons-list");
+      wrap.innerHTML = MOBILE_ADDONS.map((a, i) => `
+        <div class="addon-item ${selectedMobileAddons.has(i) ? "checked" : ""}" onclick="toggleMobileAddon(${i})">
+          <div>
+            <div style="font-size:10px; font-weight:700; color:var(--ink-muted); text-transform:uppercase;">${a.tier} Module</div>
+            <div class="addon-name">${a.name}</div>
+          </div>
+          <div class="addon-price">${fmt(a.price)}</div>
+        </div>
+      `).join("");
+
+      const chosen = [...selectedMobileAddons].map((i) => MOBILE_ADDONS[i]);
+      const sum = chosen.reduce((s, a) => s + a.price, 0);
+      document.getElementById("mobile-addon-total").textContent = fmt(sum);
+      document.getElementById("mobile-addon-names").textContent =
+        chosen.length ? chosen.map((a) => a.name).join(" • ") : "None selected yet";
+      syncApprovalAddons();
+    }
+
+    window.toggleAddon = function(idx) {
+      if (selectedAddons.has(idx)) selectedAddons.delete(idx);
+      else selectedAddons.add(idx);
+      renderAddons();
+    };
+
+    window.toggleMobileAddon = function(idx) {
+      if (selectedMobileAddons.has(idx)) selectedMobileAddons.delete(idx);
+      else selectedMobileAddons.add(idx);
+      renderMobileAddons();
+    };
+
+    function findPkg(id) {
+      return [...MGMT_PACKAGES, ...MOBILE_PACKAGES].find((p) => p.id === id);
+    }
+
+    function getAllSectionsForPackage(pkg) {
+      const own = pkg.sections.filter((s) => !s.title.startsWith("Includes All "));
+      if (pkg.id === "mgmt-business") {
+        return [...own, ...MGMT_PACKAGES[0].sections.map((s) => ({ ...s, title: `Included from Standard · ${s.title}` }))];
+      }
+      if (pkg.id === "mgmt-corporate") {
+        return [
+          ...own,
+          ...MGMT_PACKAGES[1].sections.filter((s) => !s.title.startsWith("Includes All ")).map((s) => ({ ...s, title: `Included from Business · ${s.title}` })),
+          ...MGMT_PACKAGES[0].sections.map((s) => ({ ...s, title: `Included from Standard · ${s.title}` })),
+        ];
+      }
+      if (pkg.id === "mob-business") {
+        return [...own, ...MOBILE_PACKAGES[0].sections.map((s) => ({ ...s, title: `Included from Standard · ${s.title}` }))];
+      }
+      if (pkg.id === "mob-corporate") {
+        return [
+          ...own,
+          ...MOBILE_PACKAGES[1].sections.filter((s) => !s.title.startsWith("Includes All ")).map((s) => ({ ...s, title: `Included from Business · ${s.title}` })),
+          ...MOBILE_PACKAGES[0].sections.map((s) => ({ ...s, title: `Included from Standard · ${s.title}` })),
+        ];
+      }
+      return own;
+    }
+
+    window.openFeatures = function(id) {
+      const p = findPkg(id);
+      if (!p) return;
+      const allSections = getAllSectionsForPackage(p);
+      document.getElementById("m-kicker").textContent = `Complete Feature Breakdown (${allSections.length} Modules)`;
+      document.getElementById("m-title").textContent = p.name;
+      document.getElementById("m-sub").textContent = `Black Friday Promotional Price: ${fmt(p.promo)} (Normal: ${fmt(p.normal)})`;
+      const bodyEl = document.getElementById("m-body");
+      bodyEl.innerHTML = allSections.map((s) => `
+        <details class="feature-acc" open>
+          <summary>${s.title}</summary>
+          <ul>${s.items.map((item) => `<li>${item}</li>`).join("")}</ul>
+        </details>
+      `).join("");
+      bodyEl.scrollTop = 0;
+      document.getElementById("modal").classList.add("open");
+    };
+
+    window.openInstalments = function(id) {
+      const p = findPkg(id);
+      if (!p) return;
+      document.getElementById("m-kicker").textContent = "Flexible Payment Options (USD)";
+      document.getElementById("m-title").textContent = `${p.name} — Instalment Plans`;
+      document.getElementById("m-sub").textContent = "40% initial deposit before development begins · 60% split into equal monthly payments";
+      document.getElementById("m-body").innerHTML = `
+        <div class="inst-grid">
+          <div class="inst-card best">
+            <div class="tag">Best Value · Upfront</div>
+            <div class="tot">${fmt(p.promo)}</div>
+            <div class="meta">One-time promotional payment<br/>Save 50% off normal ${fmt(p.normal)}</div>
+          </div>
+          <div class="inst-card">
+            <div class="tag">12-Month Plan</div>
+            <div class="tot">${fmt(p.instalments.m12.total)}</div>
+            <div class="meta">
+              <strong>Deposit (40%):</strong> ${fmt(p.instalments.m12.deposit)}<br/>
+              <strong>Monthly:</strong> ${fmt(p.instalments.m12.monthly)} × 12 months
+            </div>
+          </div>
+          <div class="inst-card">
+            <div class="tag">24-Month Plan*</div>
+            <div class="tot">${fmt(p.instalments.m24.total)}</div>
+            <div class="meta">
+              <strong>Deposit (40%):</strong> ${fmt(p.instalments.m24.deposit)}<br/>
+              <strong>Monthly:</strong> ${fmt(p.instalments.m24.monthly)} × 24 months
+            </div>
+          </div>
+        </div>
+        <p style="font-size:12px; color:var(--ink-muted); margin-top:4px;">
+          *The 24-month plan is subject to approval and a signed payment agreement. Promotional booking window: 30 November – 13 December 2026.
+        </p>
+      `;
+      document.getElementById("modal").classList.add("open");
+    };
+
+    window.selectForApproval = function(kind, label) {
+      if (kind === "mgmt") document.getElementById("ap-mgmt").value = label;
+      if (kind === "mobile") document.getElementById("ap-mobile").value = label;
+      switchTab("terms");
+      window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
+    };
+
+    window.closeModal = function() {
+      document.getElementById("modal").classList.remove("open");
+    };
+
+    function switchTab(tabKey) {
+      document.querySelectorAll(".nav-tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabKey));
+      document.querySelectorAll(".view-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tabKey}`));
+    }
+
+    document.querySelectorAll(".nav-tab").forEach((btn) => {
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    });
+
+    renderPackages(MGMT_PACKAGES, "mgmt-cards", "mgmt");
+    renderPackages(MOBILE_PACKAGES, "mobile-cards", "mobile");
+    renderTable(MGMT_COMPARE, ["Standard ($2,000)", "Business ($2,500)", "Corporate ($3,000)"], "mgmt-compare");
+    renderTable(MOBILE_COMPARE, ["Standard ($2,500)", "Business ($3,000)", "Corporate ($3,500)"], "mobile-compare");
+    renderAddons();
+    renderMobileAddons();
+  </script>
+</body>
+</html>
