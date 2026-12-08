@@ -31,7 +31,7 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
-import { PageHeader, StatusBadge } from "@/components/ui/Primitives";
+import { PageHeader, StatusBadge, Modal } from "@/components/ui/Primitives";
 import { cn, formatDate } from "@/lib/format";
 import { AnalyzedIntakeItem, INTAKE_DESTINATIONS, IntakeDestination } from "@/lib/ai/intake-types";
 
@@ -105,6 +105,15 @@ interface SpeechRecognitionInstance {
   abort: () => void;
 }
 
+interface PendingAttachment {
+  id: string;
+  file: File;
+  relativePath: string;
+  previewUrl: string | null;
+  textPreview: string | null;
+  ready: boolean;
+}
+
 const SUGGESTED_PROMPTS = [
   "What is the social media manager doing right now?",
   "Assign a task to the social media manager to make two posts on social media about wealth building by Friday.",
@@ -164,6 +173,8 @@ export default function AIAssistantPage() {
 
   // Inline AI Upload & File Sorting (+ button right in the AI text bar)
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
+  const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([]);
+  const [previewAttachment, setPreviewAttachment] = useState<PendingAttachment | null>(null);
   const [stagedFiles, setStagedFiles] = useState<AnalyzedIntakeItem[]>([]);
   const [analyzingFiles, setAnalyzingFiles] = useState(false);
   const [committingFiles, setCommittingFiles] = useState(false);
@@ -386,68 +397,69 @@ export default function AIAssistantPage() {
     [stagedFiles, voiceReplyEnabled, speakText, activeConvId]
   );
 
-  const handleChatFilesSelected = useCallback(
-    async (fileList: FileList | null) => {
-      if (!fileList || fileList.length === 0) return;
-      setAttachMenuOpen(false);
-      setAnalyzingFiles(true);
-      setVoiceError(null);
+  const handleChatFilesSelected = useCallback(async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    setAttachMenuOpen(false);
+    setVoiceError(null);
 
-      const files = Array.from(fileList);
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `u-files-${Date.now()}`,
-          role: "USER",
-          content: `Attached ${files.length} file${files.length === 1 ? "" : "s"}: ${files
-            .slice(0, 4)
-            .map((f) => f.name)
-            .join(", ")}${files.length > 4 ? ` + ${files.length - 4} more` : ""}`,
-        },
-      ]);
+    const files = Array.from(fileList).filter(
+      (f) => !f.name.startsWith(".") && f.name.toLowerCase() !== "thumbs.db"
+    );
+    if (files.length === 0) return;
 
-      try {
-        const fd = new FormData();
-        files.forEach((file) => {
-          const relPath = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
-          fd.append("files", file);
-          fd.append("paths", relPath);
-        });
-        if (input.trim()) {
-          fd.append("instruction", input.trim());
+    // 1. Add immediately in "loading" state in the composer box (do NOT send to AI yet!)
+    const initial: PendingAttachment[] = files.map((file, idx) => ({
+      id: `att-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+      file,
+      relativePath: (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name,
+      previewUrl: null,
+      textPreview: null,
+      ready: false,
+    }));
+    setPendingAttachments((prev) => [...prev, ...initial]);
+
+    // 2. Prepare instant local previews (blob URL for images/PDFs, text snippet for CSV/TXT/JSON)
+    for (const item of initial) {
+      const lower = item.file.name.toLowerCase();
+      let previewUrl: string | null = null;
+      let textPreview: string | null = null;
+
+      if (item.file.type.startsWith("image/") || item.file.type === "application/pdf" || lower.endsWith(".pdf")) {
+        previewUrl = URL.createObjectURL(item.file);
+      } else if (
+        item.file.type.startsWith("text/") ||
+        lower.endsWith(".csv") ||
+        lower.endsWith(".txt") ||
+        lower.endsWith(".md") ||
+        lower.endsWith(".json")
+      ) {
+        try {
+          const txt = await item.file.text();
+          textPreview = txt.slice(0, 4000);
+        } catch {
+          textPreview = null;
         }
-
-        const res = await fetch("/api/ai/intake/analyze", { method: "POST", body: fd });
-        const data = await res.json();
-        if (!res.ok) {
-          setVoiceError(data.error || "Could not analyze attached files.");
-          return;
-        }
-
-        const newItems: AnalyzedIntakeItem[] = data.items || [];
-        setStagedFiles((prev) => [...prev, ...newItems]);
-
-        const aiMsg =
-          data.aiMessage ||
-          `I analyzed ${newItems.length} file${newItems.length === 1 ? "" : "s"}. Tell me "upload all the files" whenever you are ready!`;
-        setMessages((prev) => [
-          ...prev,
-          { id: `ai-intake-${Date.now()}`, role: "ASSISTANT", content: aiMsg },
-        ]);
-        if (voiceReplyEnabled) speakText(aiMsg, false);
-      } catch {
-        setVoiceError("Network error while analyzing files.");
-      } finally {
-        setAnalyzingFiles(false);
       }
-    },
-    [input, voiceReplyEnabled, speakText]
-  );
+
+      setPendingAttachments((prev) =>
+        prev.map((p) => (p.id === item.id ? { ...p, previewUrl, textPreview, ready: true } : p))
+      );
+    }
+  }, []);
+
+  const removePendingAttachment = useCallback((id: string) => {
+    setPendingAttachments((prev) => {
+      const target = prev.find((p) => p.id === id);
+      if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((p) => p.id !== id);
+    });
+  }, []);
 
   const sendMessage = useCallback(
     async (text: string, mode: "TEXT" | "VOICE" = "TEXT") => {
       const trimmed = text.trim();
-      if (!trimmed || sending) return;
+      const hasPendingFiles = pendingAttachments.length > 0;
+      if ((!trimmed && !hasPendingFiles) || sending) return;
 
       clearSilenceTimer();
       stopSpeaking();
@@ -457,6 +469,74 @@ export default function AIAssistantPage() {
       interactiveTranscriptRef.current = "";
       setVoiceStatus("Executing...");
 
+      // 1. If user has files staged in the composer box, send files + their instructions together!
+      if (hasPendingFiles) {
+        const filesToSend = [...pendingAttachments];
+        const fileNames = filesToSend
+          .slice(0, 4)
+          .map((p) => p.file.name)
+          .join(", ");
+        const extra = filesToSend.length > 4 ? ` + ${filesToSend.length - 4} more` : "";
+        const userBubble = trimmed
+          ? `Attached ${filesToSend.length} file${filesToSend.length === 1 ? "" : "s"} (${fileNames}${extra}):\n${trimmed}`
+          : `Attached ${filesToSend.length} file${filesToSend.length === 1 ? "" : "s"} (${fileNames}${extra}) for AI sorting`;
+
+        setMessages((prev) => [...prev, { id: `u-att-${Date.now()}`, role: "USER", content: userBubble }]);
+        setPendingAttachments([]);
+        setAnalyzingFiles(true);
+
+        try {
+          const fd = new FormData();
+          filesToSend.forEach((p) => {
+            fd.append("files", p.file);
+            fd.append("paths", p.relativePath);
+          });
+          if (trimmed) fd.append("instruction", trimmed);
+
+          const res = await fetch("/api/ai/intake/analyze", { method: "POST", body: fd });
+          const data = await res.json();
+          if (!res.ok) {
+            setVoiceError(data.error || "Could not analyze attached files.");
+            return;
+          }
+
+          const newItems: AnalyzedIntakeItem[] = data.items || [];
+          const combined = [...stagedFiles, ...newItems];
+          setStagedFiles(combined);
+
+          const wantsImmediateImport =
+            /\b(upload all|import|add .* to|put .* in|save all|fill .* propert|create .* propert|go ahead)\b/i.test(
+              trimmed
+            );
+          const hasAmbiguous = newItems.some(
+            (it) => it.needsClarification || it.destination === "NEEDS_CLARIFICATION"
+          );
+
+          if (wantsImmediateImport && !hasAmbiguous && newItems.length > 0) {
+            setAnalyzingFiles(false);
+            setSending(false);
+            await commitStagedFiles(combined, mode);
+            return;
+          }
+
+          const aiMsg =
+            data.aiMessage ||
+            `I analyzed ${newItems.length} file${newItems.length === 1 ? "" : "s"}. Review them below or say "upload all the files" to save them!`;
+          setMessages((prev) => [
+            ...prev,
+            { id: `ai-intake-${Date.now()}`, role: "ASSISTANT", content: aiMsg },
+          ]);
+          if (mode === "VOICE") speakText(aiMsg, true);
+          else if (voiceReplyEnabled) speakText(aiMsg, false);
+        } catch {
+          setVoiceError("Network error while analyzing attached files.");
+        } finally {
+          setAnalyzingFiles(false);
+          setSending(false);
+        }
+        return;
+      }
+
       const tempUserMsg: ChatMessage = {
         id: `temp-${Date.now()}`,
         role: "USER",
@@ -464,7 +544,7 @@ export default function AIAssistantPage() {
       };
       setMessages((prev) => [...prev, tempUserMsg]);
 
-      // If files are currently attached in the chat tray, let AI sort/clarify/upload them directly!
+      // 2. If analyzed files are already in the sorting tray, let AI sort/clarify/upload them directly!
       if (stagedFiles.length > 0) {
         try {
           const intakeRes = await fetch("/api/ai/intake/chat", {
@@ -555,7 +635,7 @@ export default function AIAssistantPage() {
         setSending(false);
       }
     },
-    [activeConvId, sending, clearSilenceTimer, stopSpeaking, speakText, voiceReplyEnabled, loadHistory, stagedFiles, messages, commitStagedFiles]
+    [activeConvId, sending, clearSilenceTimer, stopSpeaking, speakText, voiceReplyEnabled, loadHistory, pendingAttachments, stagedFiles, messages, commitStagedFiles]
   );
 
   // Universal Whisper MediaRecorder + Hands-Free Voice Activity Detection (2.6s silence auto-send!)
@@ -1830,6 +1910,83 @@ export default function AIAssistantPage() {
                 </div>
               )}
 
+              {/* Pending Attachments Box (loads files here BEFORE sending — tap any file to preview, click X to remove) */}
+              {pendingAttachments.length > 0 && (
+                <div className="mb-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--linen-soft)] p-2.5">
+                  <div className="mb-1.5 flex items-center justify-between text-[11px] text-[var(--ink-muted)]">
+                    <span className="font-semibold text-[var(--ink-primary)]">
+                      Ready to send ({pendingAttachments.length} file{pendingAttachments.length === 1 ? "" : "s"}) — click any file to preview, then add instructions below
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        pendingAttachments.forEach((p) => {
+                          if (p.previewUrl) URL.revokeObjectURL(p.previewUrl);
+                        });
+                        setPendingAttachments([]);
+                      }}
+                      className="text-[11px] font-medium text-red-700 hover:underline"
+                    >
+                      Clear all
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {pendingAttachments.map((att) => {
+                      const isImg = att.file.type.startsWith("image/");
+                      const isPdf = att.file.type === "application/pdf" || att.file.name.toLowerCase().endsWith(".pdf");
+                      const isSheet = /\.(csv|xlsx|xls|tsv)$/i.test(att.file.name);
+                      return (
+                        <div
+                          key={att.id}
+                          className="group flex items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-white px-2.5 py-1.5 text-xs shadow-2xs transition-colors hover:border-[#064E3B]"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setPreviewAttachment(att)}
+                            className="flex items-center gap-2 text-left min-w-0 max-w-[210px]"
+                            title="Click to preview file before sending"
+                          >
+                            {!att.ready ? (
+                              <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#064E3B]" />
+                            ) : isImg && att.previewUrl ? (
+                              <img
+                                src={att.previewUrl}
+                                alt={att.file.name}
+                                className="h-7 w-7 shrink-0 rounded object-cover border border-[var(--border-subtle)]"
+                              />
+                            ) : isSheet ? (
+                              <FileSpreadsheet className="h-4 w-4 shrink-0 text-emerald-700" />
+                            ) : isPdf ? (
+                              <FileText className="h-4 w-4 shrink-0 text-red-700" />
+                            ) : (
+                              <FileText className="h-4 w-4 shrink-0 text-blue-700" />
+                            )}
+                            <div className="min-w-0">
+                              <div className="truncate font-medium text-[var(--ink-primary)] group-hover:text-[#064E3B]">
+                                {att.file.name}
+                              </div>
+                              <div className="text-[10px] text-[var(--ink-muted)]">
+                                {!att.ready
+                                  ? "Loading..."
+                                  : `${Math.max(1, Math.round(att.file.size / 1024))} KB • Tap to preview`}
+                              </div>
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removePendingAttachment(att.id)}
+                            title="Remove file"
+                            className="rounded-md p-1 text-[var(--ink-muted)] hover:bg-red-50 hover:text-red-700"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -1838,7 +1995,7 @@ export default function AIAssistantPage() {
                   title="Attach images, files, or an entire folder for AI sorting"
                   className={cn(
                     "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition-colors",
-                    attachMenuOpen || stagedFiles.length > 0
+                    attachMenuOpen || stagedFiles.length > 0 || pendingAttachments.length > 0
                       ? "border-[#064E3B] bg-[#064E3B] text-white"
                       : "border-[var(--border-subtle)] bg-[var(--linen-soft)] text-[#064E3B] hover:bg-emerald-50"
                   )}
@@ -1856,9 +2013,11 @@ export default function AIAssistantPage() {
                   placeholder={
                     isDictating
                       ? "Listening... your words will appear here as you speak"
-                      : stagedFiles.length > 0
-                        ? "Tell AI where to put a file or say 'Upload all the files'..."
-                        : "Message Dr. Joe AI — or tap + to upload files, images & folders..."
+                      : pendingAttachments.length > 0
+                        ? "Add instructions for these files (e.g. 'Import this property into Properties') and press Enter..."
+                        : stagedFiles.length > 0
+                          ? "Tell AI where to put a file or say 'Upload all the files'..."
+                          : "Message Dr. Joe AI — or tap + to attach files, images & folders..."
                   }
                   className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-4 py-2.5 text-sm focus:border-[#064E3B] focus:bg-white focus:outline-none"
                 />
@@ -1910,7 +2069,11 @@ export default function AIAssistantPage() {
 
                 <button
                   type="submit"
-                  disabled={sending || !input.trim()}
+                  disabled={
+                    sending ||
+                    (!input.trim() && pendingAttachments.length === 0) ||
+                    pendingAttachments.some((p) => !p.ready)
+                  }
                   className="flex h-10 items-center gap-1.5 rounded-xl bg-[#064E3B] px-4 text-xs font-medium text-white hover:bg-[#056B4B] disabled:opacity-50"
                 >
                   <Send className="h-3.5 w-3.5" />
@@ -1921,6 +2084,61 @@ export default function AIAssistantPage() {
           </div>
         </div>
       )}
+
+      {/* Pre-Send File Preview Modal (Images, PDFs, CSV/TXT) */}
+      <Modal
+        open={!!previewAttachment}
+        onClose={() => setPreviewAttachment(null)}
+        title={previewAttachment ? `Preview: ${previewAttachment.file.name}` : "File Preview"}
+        size="xl"
+      >
+        {previewAttachment && (
+          <div className="space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--linen-soft)] px-3 py-2 text-[11px] text-[var(--ink-muted)]">
+              <span>
+                Path: <strong>{previewAttachment.relativePath}</strong> •{" "}
+                {Math.max(1, Math.round(previewAttachment.file.size / 1024))} KB
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  removePendingAttachment(previewAttachment.id);
+                  setPreviewAttachment(null);
+                }}
+                className="font-semibold text-red-700 hover:underline"
+              >
+                Remove from attachments
+              </button>
+            </div>
+
+            {previewAttachment.file.type.startsWith("image/") && previewAttachment.previewUrl ? (
+              <div className="flex justify-center rounded-xl border border-[var(--border-subtle)] bg-black/5 p-3">
+                <img
+                  src={previewAttachment.previewUrl}
+                  alt={previewAttachment.file.name}
+                  className="max-h-[60vh] rounded-lg object-contain"
+                />
+              </div>
+            ) : (previewAttachment.file.type === "application/pdf" ||
+                previewAttachment.file.name.toLowerCase().endsWith(".pdf")) &&
+              previewAttachment.previewUrl ? (
+              <iframe
+                src={previewAttachment.previewUrl}
+                title={previewAttachment.file.name}
+                className="h-[62vh] w-full rounded-xl border border-[var(--border-subtle)]"
+              />
+            ) : previewAttachment.textPreview ? (
+              <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded-xl border border-[var(--border-subtle)] bg-[var(--linen-soft)] p-4 font-mono text-[11px] text-[var(--ink-primary)]">
+                {previewAttachment.textPreview}
+              </pre>
+            ) : (
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--linen-soft)] p-8 text-center text-[var(--ink-secondary)]">
+                <strong>{previewAttachment.file.name}</strong> is loaded and ready to send to Dr. Joe AI for full parsing.
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }
