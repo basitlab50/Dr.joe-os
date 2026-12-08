@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth";
 import { recordAuditLog } from "@/lib/audit";
+import { getTermiiConfig } from "@/lib/termii";
 
 const updateOrgSchema = z.object({
   name: z.string().min(2).optional(),
@@ -76,14 +77,13 @@ export async function GET() {
       detail: "Set S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY for cloud storage.",
     },
     {
-      name: "Bulk Email Delivery (SES / SendGrid)",
+      name: "Termii Email Delivery (Campaigns & Tenant Reports)",
       phase: "Phase 5",
-      configured: Boolean(process.env.SES_ACCESS_KEY_ID || process.env.SENDGRID_API_KEY),
-      status:
-        Boolean(process.env.SES_ACCESS_KEY_ID || process.env.SENDGRID_API_KEY)
-          ? "Configured"
-          : "Pending Configuration",
-      detail: "Configure Amazon SES or SendGrid + REDIS_URL for high-volume email campaigns.",
+      configured: getTermiiConfig().configured,
+      status: getTermiiConfig().configured ? "Connected" : "Pending Configuration",
+      detail: getTermiiConfig().configured
+        ? `Live Termii email delivery active (${getTermiiConfig().baseUrl}).`
+        : `Set ${getTermiiConfig().missingVars.join(", ")} in environment variables for live Termii email sending.`,
     },
   ];
 

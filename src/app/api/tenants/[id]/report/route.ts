@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth";
 import { recordAuditLog } from "@/lib/audit";
+import { sendTermiiEmail } from "@/lib/termii";
 
 function money(val: number): string {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(val);
@@ -359,6 +360,14 @@ export async function POST(
     `${tenant.organization.name || "Dr. Joe Property Management"}`,
   ].join("\n");
 
+  const sendRes = await sendTermiiEmail({
+    to: tenant.email,
+    recipientName: tenant.fullName,
+    subject,
+    body: emailBody,
+    senderName: tenant.organization.name || "Dr. Joe Property Management",
+  });
+
   const record = await prisma.outboundCommunication.create({
     data: {
       organizationId: user.organizationId,
@@ -367,7 +376,7 @@ export async function POST(
       subject,
       body: emailBody,
       letterType: "YEARLY_TENANT_REPORT",
-      status: "SENT",
+      status: sendRes.ok ? "SENT" : "FAILED",
       sentById: user.id,
     },
   });
@@ -378,8 +387,11 @@ export async function POST(
     action: "TENANT_REPORT_EMAILED",
     entityType: "Tenant",
     entityId: tenant.id,
-    summary: `Emailed ${summary.yearLabel} ${type} report to ${tenant.fullName} (${tenant.email})`,
+    summary: `Emailed ${summary.yearLabel} ${type} report to ${tenant.fullName} (${tenant.email}) via ${sendRes.provider === "termii" ? "Termii" : "Local Log"}`,
   });
 
-  return NextResponse.json({ sent: true, record }, { status: 201 });
+  return NextResponse.json(
+    { sent: sendRes.ok, provider: sendRes.provider, error: sendRes.error, record },
+    { status: sendRes.ok ? 201 : 502 }
+  );
 }

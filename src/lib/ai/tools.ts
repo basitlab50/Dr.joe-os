@@ -4,6 +4,7 @@ import { hasPermission, Permission } from "@/lib/permissions";
 import { recordAuditLog } from "@/lib/audit";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { getNextRentCollectionDate } from "@/lib/property-images";
+import { sendTermiiBulkEmails, sendTermiiEmail } from "@/lib/termii";
 
 export interface DraftPreview {
   kind: "letter" | "campaign";
@@ -795,6 +796,14 @@ export async function executeAiTool(
         const body = String(rawArgs.body || "");
         const letterType = String(rawArgs.letterType || "GENERAL");
 
+        const termiiRes = await sendTermiiEmail({
+          to: recipientEmail,
+          recipientName,
+          subject,
+          body,
+          senderName: user.organizationName,
+        });
+
         const sent = await prisma.outboundCommunication.create({
           data: {
             organizationId: orgId,
@@ -803,14 +812,14 @@ export async function executeAiTool(
             subject,
             body,
             letterType,
-            status: "SENT",
+            status: termiiRes.ok ? "SENT" : "FAILED",
             sentById: user.id,
           },
         });
 
         result = {
-          ok: true,
-          summary: `Letter approved and dispatched to **${recipientName}** (${recipientEmail})!\n- **Subject**: ${subject}\n- Logged in **Email Campaigns → Sent Letters** and Audit Log.`,
+          ok: termiiRes.ok,
+          summary: `Letter approved and dispatched to **${recipientName}** (${recipientEmail}) via ${termiiRes.provider === "termii" ? "Termii" : "Local Log"}!\n- **Subject**: ${subject}\n- Logged in **Email Campaigns → Sent Letters** and Audit Log.`,
           spokenSummary: `Sent! Your letter to ${recipientName} has been dispatched to ${recipientEmail} and logged in your compliance records.`,
           data: sent,
         };
@@ -845,7 +854,21 @@ export async function executeAiTool(
         const targetGroup = String(rawArgs.targetGroup || "All Contacts");
         const subject = String(rawArgs.subject || "Announcement from Dr. Joe");
         const body = String(rawArgs.body || "");
-        const recipientCount = Number(rawArgs.recipientCount || 0) || (await prisma.emailContact.count({ where: { organizationId: orgId, status: "SUBSCRIBED" } }));
+        const targetContacts = await prisma.emailContact.findMany({
+          where: {
+            organizationId: orgId,
+            status: "SUBSCRIBED",
+            ...(targetGroup !== "All Contacts" ? { groupName: targetGroup } : {}),
+          },
+          select: { email: true, fullName: true },
+        });
+        const bulkRes = await sendTermiiBulkEmails({
+          recipients: targetContacts.map((c) => ({ email: c.email, name: c.fullName })),
+          subject,
+          body,
+          senderName: user.organizationName,
+        });
+        const recipientCount = bulkRes.total || Number(rawArgs.recipientCount || 0);
 
         const campaign = await prisma.emailCampaign.create({
           data: {
@@ -854,8 +877,8 @@ export async function executeAiTool(
             body,
             targetGroup,
             recipientCount,
-            deliveredCount: recipientCount,
-            status: "SENT",
+            deliveredCount: bulkRes.delivered,
+            status: bulkRes.failed > 0 && bulkRes.delivered === 0 ? "FAILED" : "SENT",
             sentAt: new Date(),
             createdById: user.id,
           },
@@ -863,8 +886,8 @@ export async function executeAiTool(
 
         result = {
           ok: true,
-          summary: `Bulk Email Campaign launched! **"${campaign.subject}"** delivered to **${recipientCount} contacts** (${targetGroup}) — view delivery analytics on **Email Campaigns**.`,
-          spokenSummary: `Campaign launched! Your email "${campaign.subject}" has been sent to all ${recipientCount} contacts in ${targetGroup}.`,
+          summary: `Bulk Email Campaign launched via ${bulkRes.provider === "termii" ? "Termii" : "Local Log"}! **"${campaign.subject}"** delivered to **${bulkRes.delivered}/${recipientCount} contacts** (${targetGroup}) — view delivery analytics on **Email Campaigns**.`,
+          spokenSummary: `Campaign launched! Your email "${campaign.subject}" has been sent to ${bulkRes.delivered} contacts in ${targetGroup}.`,
           data: campaign,
         };
         break;
@@ -1573,21 +1596,30 @@ export async function executeAiTool(
         const totalExpected = tenant.transactions.reduce((s, t) => s + Number(t.expectedAmount), 0);
         const totalPaid = tenant.transactions.reduce((s, t) => s + Number(t.paidAmount), 0);
         const owed = Math.max(0, totalExpected - totalPaid);
+        const reportSubject = `${year === "all" ? "Full" : year} Yearly Tenant Statement — ${tenant.fullName}`;
+        const reportBody = `Hello ${tenant.fullName},\n\nHere is your ${year} statement:\n• Total Billed: ${formatCurrency(totalExpected)}\n• Total Paid: ${formatCurrency(totalPaid)}\n• Balance Due: ${formatCurrency(owed)}\n• Maintenance Requests: ${tenant.maintenanceRequests.length}\n\nWarm regards,\nDr. Joe Property Management`;
+        const termiiReportRes = await sendTermiiEmail({
+          to: tenant.email,
+          recipientName: tenant.fullName,
+          subject: reportSubject,
+          body: reportBody,
+          senderName: user.organizationName,
+        });
         const record = await prisma.outboundCommunication.create({
           data: {
             organizationId: orgId,
             recipientName: tenant.fullName,
             recipientEmail: tenant.email,
-            subject: `${year === "all" ? "Full" : year} Yearly Tenant Statement — ${tenant.fullName}`,
-            body: `Hello ${tenant.fullName},\n\nHere is your ${year} statement:\n• Total Billed: ${formatCurrency(totalExpected)}\n• Total Paid: ${formatCurrency(totalPaid)}\n• Balance Due: ${formatCurrency(owed)}\n• Maintenance Requests: ${tenant.maintenanceRequests.length}\n\nWarm regards,\nDr. Joe Property Management`,
+            subject: reportSubject,
+            body: reportBody,
             letterType: "YEARLY_TENANT_REPORT",
-            status: "SENT",
+            status: termiiReportRes.ok ? "SENT" : "FAILED",
             sentById: user.id,
           },
         });
         result = {
-          ok: true,
-          summary: `Emailed ${year} yearly report to ${tenant.fullName} (${tenant.email}) — Paid ${formatCurrency(totalPaid)}, Balance Due ${formatCurrency(owed)}. Logged in Sent Letters.`,
+          ok: termiiReportRes.ok,
+          summary: `Emailed ${year} yearly report to ${tenant.fullName} (${tenant.email}) via ${termiiReportRes.provider === "termii" ? "Termii" : "Local Log"} — Paid ${formatCurrency(totalPaid)}, Balance Due ${formatCurrency(owed)}. Logged in Sent Letters.`,
           spokenSummary: `Done. I emailed the ${year} yearly report to ${tenant.fullName}.`,
           data: record,
         };

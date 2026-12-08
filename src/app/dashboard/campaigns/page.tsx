@@ -54,6 +54,7 @@ interface CampaignsData {
   contacts: ContactItem[];
   campaigns: CampaignItem[];
   outbound: OutboundItem[];
+  termii?: { configured: boolean; missingVars: string[] };
 }
 
 interface ParsedContactRow {
@@ -481,6 +482,23 @@ export default function CampaignsPage() {
           </div>
         }
       />
+
+      {data?.termii && (
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-xs ${
+            data.termii.configured
+              ? "border-emerald-200 bg-emerald-50 text-emerald-950"
+              : "border-amber-200 bg-amber-50 text-amber-950"
+          }`}
+        >
+          <span className="font-medium">
+            {data.termii.configured
+              ? "Termii Email Delivery: CONNECTED — Bulk campaigns, direct emails, and tenant yearly reports send live via Termii."
+              : `Termii Email Delivery: Ready for keys — add ${data.termii.missingVars.join(", ")} in Vercel / .env to send live emails via Termii.`}
+          </span>
+          <StatusBadge status={data.termii.configured ? "CONNECTED" : "PENDING"} />
+        </div>
+      )}
 
       {banner && (
         <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-900">

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth";
 import { recordAuditLog } from "@/lib/audit";
+import { getTermiiConfig, sendTermiiBulkEmails, sendTermiiEmail } from "@/lib/termii";
 
 const contactSchema = z.object({
   kind: z.literal("contact"),
@@ -71,7 +72,13 @@ export async function GET() {
     }),
   ]);
 
-  return NextResponse.json({ contacts, campaigns, outbound });
+  const termii = getTermiiConfig();
+  return NextResponse.json({
+    contacts,
+    campaigns,
+    outbound,
+    termii: { configured: termii.configured, missingVars: termii.missingVars },
+  });
 }
 
 export async function POST(request: NextRequest) {
@@ -166,7 +173,22 @@ export async function POST(request: NextRequest) {
     }
 
     const created = [];
+    let termiiDelivered = 0;
+    const termiiErrors: string[] = [];
+    let providerUsed: "termii" | "local_log" = "local_log";
+
     for (const r of parsed.data.recipients) {
+      const sendRes = await sendTermiiEmail({
+        to: r.email,
+        recipientName: r.name,
+        subject: parsed.data.subject,
+        body: parsed.data.body,
+        senderName: user.organizationName,
+      });
+      providerUsed = sendRes.provider;
+      if (sendRes.ok) termiiDelivered += 1;
+      else if (sendRes.error) termiiErrors.push(sendRes.error);
+
       const record = await prisma.outboundCommunication.create({
         data: {
           organizationId: user.organizationId,
@@ -175,7 +197,7 @@ export async function POST(request: NextRequest) {
           subject: parsed.data.subject,
           body: parsed.data.body,
           letterType: parsed.data.letterType,
-          status: "SENT",
+          status: sendRes.ok ? "SENT" : "FAILED",
           sentById: user.id,
         },
       });
@@ -188,10 +210,13 @@ export async function POST(request: NextRequest) {
       action: "DIRECT_EMAIL_SENT",
       entityType: "OutboundCommunication",
       entityId: created[0]?.id || user.id,
-      summary: `Sent direct email "${parsed.data.subject}" to ${created.length} recipient${created.length === 1 ? "" : "s"}`,
+      summary: `Sent direct email "${parsed.data.subject}" to ${termiiDelivered}/${created.length} recipient(s) via ${providerUsed === "termii" ? "Termii" : "Local Log"}`,
     });
 
-    return NextResponse.json({ sentCount: created.length, records: created }, { status: 201 });
+    return NextResponse.json(
+      { sentCount: termiiDelivered, total: created.length, provider: providerUsed, errors: termiiErrors, records: created },
+      { status: 201 }
+    );
   }
 
   const parsed = campaignSchema.safeParse({ ...body, kind: "campaign" });
@@ -199,21 +224,41 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: parsed.error.issues[0]?.message || "Invalid campaign" }, { status: 400 });
   }
 
-  let matchingCount = 0;
   let targetLabel = parsed.data.targetGroup;
+  let recipientsList: Array<{ email: string; name?: string }> = [];
 
   if (parsed.data.recipientEmails && parsed.data.recipientEmails.length > 0) {
-    matchingCount = parsed.data.recipientEmails.length;
-    targetLabel = `Selected Contacts (${matchingCount})`;
+    const matched = await prisma.emailContact.findMany({
+      where: {
+        organizationId: user.organizationId,
+        email: { in: parsed.data.recipientEmails.map((e) => e.toLowerCase()) },
+      },
+      select: { email: true, fullName: true },
+    });
+    const byEmail = new Map(matched.map((m) => [m.email.toLowerCase(), m.fullName]));
+    recipientsList = parsed.data.recipientEmails.map((email) => ({
+      email: email.toLowerCase(),
+      name: byEmail.get(email.toLowerCase()) || email.split("@")[0],
+    }));
+    targetLabel = `Selected Contacts (${recipientsList.length})`;
   } else {
-    matchingCount = await prisma.emailContact.count({
+    const contacts = await prisma.emailContact.findMany({
       where: {
         organizationId: user.organizationId,
         status: "SUBSCRIBED",
         ...(parsed.data.targetGroup !== "All Contacts" ? { groupName: parsed.data.targetGroup } : {}),
       },
+      select: { email: true, fullName: true },
     });
+    recipientsList = contacts.map((c) => ({ email: c.email, name: c.fullName }));
   }
+
+  const bulkResult = await sendTermiiBulkEmails({
+    recipients: recipientsList,
+    subject: parsed.data.subject,
+    body: parsed.data.body,
+    senderName: user.organizationName,
+  });
 
   const campaign = await prisma.emailCampaign.create({
     data: {
@@ -221,9 +266,9 @@ export async function POST(request: NextRequest) {
       subject: parsed.data.subject,
       body: parsed.data.body,
       targetGroup: targetLabel,
-      recipientCount: matchingCount,
-      deliveredCount: matchingCount,
-      status: "SENT",
+      recipientCount: bulkResult.total,
+      deliveredCount: bulkResult.delivered,
+      status: bulkResult.failed > 0 && bulkResult.delivered === 0 ? "FAILED" : "SENT",
       sentAt: new Date(),
       createdById: user.id,
     },
@@ -235,8 +280,11 @@ export async function POST(request: NextRequest) {
     action: "EMAIL_CAMPAIGN_SENT",
     entityType: "EmailCampaign",
     entityId: campaign.id,
-    summary: `Launched email campaign "${campaign.subject}" to ${matchingCount} contacts`,
+    summary: `Launched email campaign "${campaign.subject}" to ${bulkResult.delivered}/${bulkResult.total} contacts via ${bulkResult.provider === "termii" ? "Termii" : "Local Log"}`,
   });
 
-  return NextResponse.json({ campaign }, { status: 201 });
+  return NextResponse.json(
+    { campaign, delivery: bulkResult },
+    { status: 201 }
+  );
 }
