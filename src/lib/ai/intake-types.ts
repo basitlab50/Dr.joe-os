@@ -55,5 +55,8 @@ export interface AnalyzedIntakeItem {
   extractedRecords: Array<Record<string, unknown>>;
   extractedImages?: Array<{ pageNumber: number; dataUrl: string; width: number; height: number }>;
   recordCount: number;
+  isDuplicate?: boolean;
+  duplicateReason?: string | null;
+  duplicateAction?: "SKIP" | "OVERWRITE" | "KEEP_BOTH";
   selected: boolean;
 }

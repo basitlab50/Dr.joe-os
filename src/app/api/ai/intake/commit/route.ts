@@ -138,8 +138,29 @@ export async function POST(request: NextRequest) {
     for (const item of activeItems) {
       const destMeta = INTAKE_DESTINATIONS.find((d) => d.value === item.destination);
       const rows = Array.isArray(item.extractedRecords) ? item.extractedRecords : [];
+      const dupAction = item.duplicateAction || (item.isDuplicate ? "SKIP" : "KEEP_BOTH");
       let created = 0;
+      let updated = 0;
       let archived = false;
+
+      if (item.isDuplicate && dupAction === "SKIP") {
+        try {
+          await fs.unlink(path.join(stagingDir, item.stagingKey));
+        } catch {
+          // ignore
+        }
+        results.push({
+          id: item.id,
+          fileName: item.fileName,
+          destination: item.destination,
+          destinationLabel: destMeta?.label || item.destination,
+          href: destMeta?.href || "/dashboard/documents",
+          recordsCreated: 0,
+          fileArchived: false,
+          detail: "Skipped (duplicate already exists)",
+        });
+        continue;
+      }
 
       if (item.destination === "PROPERTIES") {
         // If this is a standalone property photo uploaded alongside a property PDF/sheet, attach it to the property & archive the image (don't create a duplicate blank property)
@@ -170,23 +191,47 @@ export async function POST(request: NextRequest) {
               ) || siblingImages[idx] || siblingImages[0];
             const embeddedPhoto = imgs[idx]?.dataUrl || imgs[0]?.dataUrl || matchingSibling?.dataUrl || null;
 
-            const createdProp = await prisma.property.create({
-              data: {
-                organizationId: user.organizationId,
-                name,
-                addressLine1: pickString(r, ["addressLine1", "address", "street"], "Address pending"),
-                city: pickString(r, ["city"], "Washington"),
-                state: pickString(r, ["state"], "DC"),
-                zipCode: pickString(r, ["zipCode", "zip", "postalCode"], "20001"),
-                propertyType: (validPropTypes.has(rawType) ? rawType : "MULTI_FAMILY") as never,
-                ownershipInfo: pickString(r, ["ownershipInfo", "ownership", "owner", "entity"], "Dr. Joe Real Estate Holdings"),
-                currentValue: currentValue > 0 ? currentValue : null,
-                acquisitionPrice: acquisitionPrice > 0 ? acquisitionPrice : null,
-                imageUrl: embeddedPhoto,
-                notes: pickString(r, ["notes", "description", "summary"], item.summary) || null,
-              },
-            });
-            created += 1;
+            const existingProp =
+              dupAction === "OVERWRITE"
+                ? await prisma.property.findFirst({
+                    where: { organizationId: user.organizationId, name: { equals: name, mode: "insensitive" } },
+                  })
+                : null;
+
+            const createdProp = existingProp
+              ? await prisma.property.update({
+                  where: { id: existingProp.id },
+                  data: {
+                    addressLine1: pickString(r, ["addressLine1", "address", "street"], existingProp.addressLine1),
+                    city: pickString(r, ["city"], existingProp.city),
+                    state: pickString(r, ["state"], existingProp.state),
+                    zipCode: pickString(r, ["zipCode", "zip", "postalCode"], existingProp.zipCode),
+                    propertyType: (validPropTypes.has(rawType) ? rawType : existingProp.propertyType) as never,
+                    ownershipInfo: pickString(r, ["ownershipInfo", "ownership", "owner", "entity"], existingProp.ownershipInfo || "Dr. Joe Real Estate Holdings"),
+                    currentValue: currentValue > 0 ? currentValue : existingProp.currentValue,
+                    acquisitionPrice: acquisitionPrice > 0 ? acquisitionPrice : existingProp.acquisitionPrice,
+                    imageUrl: embeddedPhoto || existingProp.imageUrl,
+                    notes: pickString(r, ["notes", "description", "summary"], existingProp.notes || item.summary) || null,
+                  },
+                })
+              : await prisma.property.create({
+                  data: {
+                    organizationId: user.organizationId,
+                    name,
+                    addressLine1: pickString(r, ["addressLine1", "address", "street"], "Address pending"),
+                    city: pickString(r, ["city"], "Washington"),
+                    state: pickString(r, ["state"], "DC"),
+                    zipCode: pickString(r, ["zipCode", "zip", "postalCode"], "20001"),
+                    propertyType: (validPropTypes.has(rawType) ? rawType : "MULTI_FAMILY") as never,
+                    ownershipInfo: pickString(r, ["ownershipInfo", "ownership", "owner", "entity"], "Dr. Joe Real Estate Holdings"),
+                    currentValue: currentValue > 0 ? currentValue : null,
+                    acquisitionPrice: acquisitionPrice > 0 ? acquisitionPrice : null,
+                    imageUrl: embeddedPhoto,
+                    notes: pickString(r, ["notes", "description", "summary"], item.summary) || null,
+                  },
+                });
+            if (existingProp) updated += 1;
+            else created += 1;
 
             // Also create extracted units (and optional tenant + lease) if present in the PDF/spreadsheet!
             const rawUnits = Array.isArray(r.units) ? (r.units as Array<Record<string, unknown>>) : [];
@@ -454,8 +499,8 @@ export async function POST(request: NextRequest) {
         recordsCreated: created,
         fileArchived: archived,
         detail:
-          created > 0
-            ? `Created ${created} record${created === 1 ? "" : "s"}${archived ? " & archived original file" : ""}`
+          created > 0 || updated > 0
+            ? `${created > 0 ? `Created ${created}` : ""}${created > 0 && updated > 0 ? " & " : ""}${updated > 0 ? `Updated ${updated}` : ""} record${created + updated === 1 ? "" : "s"}${archived ? " & archived file" : ""}`
             : `Filed safely into ${destMeta?.label || item.destination}`,
       });
     }

@@ -716,8 +716,9 @@ export default function AIAssistantPage() {
           const remainingConfused = normalizedCombined.filter(
             (it) => it.needsClarification || it.destination === "NEEDS_CLARIFICATION"
           );
+          const duplicatesFound = normalizedCombined.filter((it) => it.isDuplicate);
 
-          if (wantsImmediateImport && remainingConfused.length === 0) {
+          if (wantsImmediateImport && remainingConfused.length === 0 && duplicatesFound.length === 0) {
             setAnalyzingFiles(false);
             setSending(false);
             await commitStagedFiles(normalizedCombined, mode);
@@ -732,18 +733,25 @@ export default function AIAssistantPage() {
               .filter((it) => allNewItems.some((n) => n.id === it.id))
               .map(
                 (r) =>
-                  `• ${r.fileName} → ${destLabel(r.destination)}${r.recordCount > 0 ? ` (${r.recordCount} record${r.recordCount === 1 ? "" : "s"} extracted)` : ""}`
+                  `• ${r.fileName} → ${destLabel(r.destination)}${r.recordCount > 0 ? ` (${r.recordCount} record${r.recordCount === 1 ? "" : "s"} extracted)` : ""}${r.isDuplicate ? " [DUPLICATE DETECTED]" : ""}`
               ),
           ];
           if (fileErrors.length > 0) {
             lines.push(`\nIssues:\n• ${fileErrors.join("\n• ")}`);
+          }
+          if (duplicatesFound.length > 0) {
+            lines.push(`\n⚠️ Duplicate Alert — ${duplicatesFound.length} item${duplicatesFound.length === 1 ? "" : "s"} already exist in your system:`);
+            duplicatesFound.forEach((d) => {
+              lines.push(`• ${d.fileName}: ${d.duplicateReason}`);
+            });
+            lines.push(`Use the Duplicate Action selector below each flagged file to choose "Skip Duplicate", "Update Existing", or "Keep Both", then click "Upload & Sort All".`);
           }
           if (remainingConfused.length > 0) {
             lines.push(`\nI need your direction on ${remainingConfused.length} file${remainingConfused.length === 1 ? "" : "s"}:`);
             remainingConfused.forEach((c) => {
               lines.push(`• ${c.fileName}: ${c.clarificationQuestion || "Where should I place this file?"}`);
             });
-          } else {
+          } else if (duplicatesFound.length === 0) {
             lines.push(`\nEverything is ready! Click "Upload & Sort All" below or tell me "upload all the files" to save them into the system.`);
           }
 
@@ -2050,6 +2058,14 @@ export default function AIAssistantPage() {
                                 <AlertTriangle className="h-2.5 w-2.5" /> Needs Input
                               </span>
                             )}
+                            {f.isDuplicate && (
+                              <span
+                                title={f.duplicateReason || "Duplicate detected"}
+                                className="inline-flex items-center gap-0.5 rounded-full bg-red-100 px-1.5 py-0.5 text-[10px] font-semibold text-red-800 shrink-0"
+                              >
+                                <AlertTriangle className="h-2.5 w-2.5" /> Duplicate
+                              </span>
+                            )}
                             {f.recordCount > 0 && (
                               <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800 shrink-0">
                                 {f.recordCount} rows
@@ -2057,7 +2073,25 @@ export default function AIAssistantPage() {
                             )}
                           </div>
 
-                          <div className="flex items-center gap-1.5 shrink-0">
+                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                            {f.isDuplicate && (
+                              <select
+                                value={f.duplicateAction || "SKIP"}
+                                onChange={(e) => {
+                                  const nextAction = e.target.value as "SKIP" | "OVERWRITE" | "KEEP_BOTH";
+                                  setStagedFiles((prev) =>
+                                    prev.map((it) =>
+                                      it.id === f.id ? { ...it, duplicateAction: nextAction } : it
+                                    )
+                                  );
+                                }}
+                                className="rounded-md border border-red-300 bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-900"
+                              >
+                                <option value="SKIP">Skip Duplicate</option>
+                                <option value="OVERWRITE">Update Existing</option>
+                                <option value="KEEP_BOTH">Keep Both</option>
+                              </select>
+                            )}
                             <select
                               value={f.destination}
                               onChange={(e) => {

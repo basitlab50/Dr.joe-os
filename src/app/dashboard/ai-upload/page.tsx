@@ -648,6 +648,46 @@ export default function AiUploadPage() {
                         </select>
                       </div>
 
+                      {/* Duplicate Alert Banner when file/record already exists */}
+                      {item.isDuplicate && (
+                        <div className="mt-3 ml-6 rounded-xl border border-red-200 bg-red-50 p-3 text-red-950 space-y-2">
+                          <div className="flex items-start gap-2 font-medium">
+                            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-700" />
+                            <span>
+                              <strong>Duplicate Detected:</strong> {item.duplicateReason}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {(
+                              [
+                                { val: "SKIP", label: "Skip Duplicate" },
+                                { val: "OVERWRITE", label: "Update Existing" },
+                                { val: "KEEP_BOTH", label: "Keep Both" },
+                              ] as const
+                            ).map((opt) => (
+                              <button
+                                key={opt.val}
+                                type="button"
+                                onClick={() =>
+                                  setItems((prev) =>
+                                    prev.map((it) =>
+                                      it.id === item.id ? { ...it, duplicateAction: opt.val } : it
+                                    )
+                                  )
+                                }
+                                className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                                  (item.duplicateAction || "SKIP") === opt.val
+                                    ? "bg-red-700 text-white"
+                                    : "border border-red-300 bg-white text-red-900 hover:bg-red-100"
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
                       {/* Clarification Prompt when AI is confused */}
                       {isConfused && (
                         <div className="mt-3 ml-6 rounded-xl border border-amber-300 bg-amber-50 p-3 text-amber-950 space-y-2">
