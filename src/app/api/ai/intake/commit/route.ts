@@ -8,6 +8,9 @@ import { recordAuditLog } from "@/lib/audit";
 import { AnalyzedIntakeItem, getStagingDir, INTAKE_DESTINATIONS } from "@/lib/ai/intake";
 import { getUploadsRoot } from "@/lib/storage";
 
+export const runtime = "nodejs";
+export const maxDuration = 60;
+
 function pickString(row: Record<string, unknown>, keys: string[], fallback = ""): string {
   const entries = Object.entries(row);
   for (const k of keys) {

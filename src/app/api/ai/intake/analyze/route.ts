@@ -9,6 +9,9 @@ import {
   saveToStaging,
 } from "@/lib/ai/intake";
 
+export const runtime = "nodejs";
+export const maxDuration = 60;
+
 const MAX_FILE_BYTES = 25 * 1024 * 1024; // 25 MB per file
 
 export async function POST(request: NextRequest) {

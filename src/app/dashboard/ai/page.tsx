@@ -364,9 +364,16 @@ export default function AIAssistantPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ items: list }),
         });
-        const data = await res.json();
+        let data: Record<string, unknown> = {};
+        try {
+          data = await res.json();
+        } catch {
+          data = { error: `Server returned status ${res.status} while saving files.` };
+        }
         if (!res.ok) {
-          setVoiceError(data.error || "Failed to upload and sort files.");
+          const errMsg = `I ran into an error while saving your files: ${String(data.error || `HTTP ${res.status}`)}. Please try again or check the file format.`;
+          setVoiceError(errMsg);
+          setMessages((prev) => [...prev, { id: `intake-err-${Date.now()}`, role: "ASSISTANT", content: errMsg }]);
           return;
         }
 
@@ -494,9 +501,24 @@ export default function AIAssistantPage() {
           if (trimmed) fd.append("instruction", trimmed);
 
           const res = await fetch("/api/ai/intake/analyze", { method: "POST", body: fd });
-          const data = await res.json();
+          let data: { items?: AnalyzedIntakeItem[]; aiMessage?: string; error?: string } = {};
+          try {
+            data = await res.json();
+          } catch {
+            data = {
+              error:
+                res.status === 413
+                  ? "The uploaded file is larger than Vercel's 4.5 MB limit. Try uploading a smaller file or splitting large PDFs."
+                  : `Server returned status ${res.status} while reading your files.`,
+            };
+          }
           if (!res.ok) {
-            setVoiceError(data.error || "Could not analyze attached files.");
+            const errMsg = `I couldn't process those files: ${data.error || `HTTP ${res.status}`}.`;
+            setVoiceError(errMsg);
+            setMessages((prev) => [
+              ...prev,
+              { id: `ai-intake-err-${Date.now()}`, role: "ASSISTANT", content: errMsg },
+            ]);
             return;
           }
 
@@ -529,7 +551,12 @@ export default function AIAssistantPage() {
           if (mode === "VOICE") speakText(aiMsg, true);
           else if (voiceReplyEnabled) speakText(aiMsg, false);
         } catch {
-          setVoiceError("Network error while analyzing attached files.");
+          const errMsg = "Network error while analyzing attached files. Please try sending them again.";
+          setVoiceError(errMsg);
+          setMessages((prev) => [
+            ...prev,
+            { id: `ai-intake-neterr-${Date.now()}`, role: "ASSISTANT", content: errMsg },
+          ]);
         } finally {
           setAnalyzingFiles(false);
           setSending(false);

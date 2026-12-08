@@ -2,8 +2,6 @@ import path from "path";
 import fs from "fs/promises";
 import crypto from "crypto";
 import * as XLSX from "xlsx";
-import mammoth from "mammoth";
-import { PDFParse } from "pdf-parse";
 import { getUploadsRoot } from "@/lib/storage";
 import {
   AnalyzedIntakeItem,
@@ -14,6 +12,53 @@ import {
 
 export { INTAKE_DESTINATIONS };
 export type { AnalyzedIntakeItem, DestinationOption, IntakeDestination };
+
+/**
+ * Pure-Node fallback extractor for embedded JPEG images inside a PDF binary.
+ * Works 100% on Vercel serverless without native canvas / DOMMatrix binaries.
+ */
+function extractJpegsFromPdfBuffer(buffer: Buffer, maxImages = 6): Array<{ pageNumber: number; dataUrl: string; width: number; height: number }> {
+  const images: Array<{ pageNumber: number; dataUrl: string; width: number; height: number }> = [];
+  let offset = 0;
+  let idx = 1;
+  while (offset < buffer.length - 4 && images.length < maxImages) {
+    // JPEG SOI marker: FF D8 FF
+    const start = buffer.indexOf(Buffer.from([0xff, 0xd8, 0xff]), offset);
+    if (start === -1) break;
+    // JPEG EOI marker: FF D9
+    const end = buffer.indexOf(Buffer.from([0xff, 0xd9]), start + 3);
+    if (end === -1) break;
+    const slice = buffer.subarray(start, end + 2);
+    // Keep meaningful photos (> 8 KB, <= 1.2 MB)
+    if (slice.length >= 8_000 && slice.length <= 1_200_000) {
+      images.push({
+        pageNumber: idx++,
+        dataUrl: `data:image/jpeg;base64,${slice.toString("base64")}`,
+        width: 0,
+        height: 0,
+      });
+    }
+    offset = end + 2;
+  }
+  return images;
+}
+
+/**
+ * Lightweight pure-Node fallback PDF text extractor if pdf-parse/pdfjs fails in serverless.
+ */
+function fallbackExtractPdfText(buffer: Buffer): string {
+  const raw = buffer.toString("latin1");
+  const chunks: string[] = [];
+  const parenRe = /\(([^()\\]{3,200})\)/g;
+  let m: RegExpExecArray | null;
+  while ((m = parenRe.exec(raw)) !== null && chunks.length < 400) {
+    const clean = m[1].replace(/[^\x20-\x7E]/g, " ").replace(/\s+/g, " ").trim();
+    if (clean.length >= 3 && /[a-zA-Z0-9]/.test(clean)) {
+      chunks.push(clean);
+    }
+  }
+  return chunks.join(" ").slice(0, 8000);
+}
 
 export interface ExtractedFilePayload {
   fileKind: AnalyzedIntakeItem["fileKind"];
@@ -76,55 +121,64 @@ export async function extractFileContent(
     }
   }
 
-  // 2. PDF (extracts BOTH full text AND embedded property/document photos!)
+  // 2. PDF (lazy-loads pdf-parse + pure-Node JPEG/text fallbacks so Vercel serverless NEVER crashes!)
   if (ext === ".pdf" || mimeType === "application/pdf") {
-    try {
-      const parser = new PDFParse({ data: new Uint8Array(buffer) });
-      const result = await parser.getText();
-      const extractedImages: ExtractedFilePayload["extractedImages"] = [];
+    let text = "";
+    let extractedImages: ExtractedFilePayload["extractedImages"] = [];
 
-      try {
-        const imgRes = await parser.getImage({ imageDataUrl: true, imageThreshold: 100 });
-        for (const page of imgRes?.pages || []) {
-          for (const img of page.images || []) {
-            if (img.dataUrl && img.dataUrl.length <= 1_200_000 && extractedImages.length < 8) {
-              extractedImages.push({
-                pageNumber: page.pageNumber,
-                dataUrl: img.dataUrl,
-                width: img.width || 0,
-                height: img.height || 0,
-              });
+    try {
+      const pdfMod = await import("pdf-parse");
+      const PDFParseCtor = pdfMod.PDFParse;
+      if (PDFParseCtor) {
+        const parser = new PDFParseCtor({ data: new Uint8Array(buffer) });
+        const result = await parser.getText();
+        text = (result?.text || "").trim();
+
+        try {
+          const imgRes = await parser.getImage({ imageDataUrl: true, imageThreshold: 100 });
+          for (const page of imgRes?.pages || []) {
+            for (const img of page.images || []) {
+              if (img.dataUrl && img.dataUrl.length <= 1_200_000 && extractedImages.length < 8) {
+                extractedImages.push({
+                  pageNumber: page.pageNumber,
+                  dataUrl: img.dataUrl,
+                  width: img.width || 0,
+                  height: img.height || 0,
+                });
+              }
             }
           }
+        } catch {
+          // Canvas/image extraction in pdfjs unavailable in serverless — fallback below handles JPEGs!
         }
-      } catch {
-        // Image extraction is best-effort; text extraction still proceeds cleanly
-      }
 
-      await parser.destroy();
-      const text = (result?.text || "").trim();
-      return {
-        fileKind: "pdf",
-        textContent: text.slice(0, 10000) || "[Scanned or image-based PDF with no selectable text layer]",
-        structuredRows: [],
-        extractedImages,
-        columns: [],
-      };
+        await parser.destroy().catch(() => {});
+      }
     } catch {
-      return {
-        fileKind: "pdf",
-        textContent: "[PDF file — text layer could not be extracted automatically]",
-        structuredRows: [],
-        extractedImages: [],
-        columns: [],
-      };
+      // Fall back to pure-Node PDF text extraction below
     }
+
+    if (!text) {
+      text = fallbackExtractPdfText(buffer);
+    }
+    if (extractedImages.length === 0) {
+      extractedImages = extractJpegsFromPdfBuffer(buffer, 6);
+    }
+
+    return {
+      fileKind: "pdf",
+      textContent: text.slice(0, 10000) || "[PDF file — text could not be extracted automatically]",
+      structuredRows: [],
+      extractedImages,
+      columns: [],
+    };
   }
 
   // 3. Word (.docx)
   if (ext === ".docx" || mimeType.includes("wordprocessingml")) {
     try {
-      const result = await mammoth.extractRawText({ buffer });
+      const mammothMod = await import("mammoth");
+      const result = await mammothMod.extractRawText({ buffer });
       return {
         fileKind: "word",
         textContent: (result.value || "").trim().slice(0, 10000),
