@@ -127,21 +127,91 @@ export async function POST(request: NextRequest) {
       let archived = false;
 
       if (item.destination === "PROPERTIES") {
-        for (const r of rows) {
+        const imgs = Array.isArray(item.extractedImages) ? item.extractedImages : [];
+        const validPropTypes = new Set(["SINGLE_FAMILY", "MULTI_FAMILY", "DUPLEX", "TOWNHOUSE", "APARTMENT", "COMMERCIAL"]);
+        const propRows =
+          rows.length > 0
+            ? rows
+            : [{ name: item.fileName.replace(/\.[^.]+$/, ""), notes: item.summary }];
+
+        for (let idx = 0; idx < propRows.length; idx++) {
+          const r = propRows[idx];
           const name = pickString(r, ["name", "property", "propertyName", "title", "building"]);
           if (!name) continue;
-          await prisma.property.create({
+          const rawType = pickString(r, ["propertyType", "type"], "MULTI_FAMILY").toUpperCase().replace(/\s+/g, "_");
+          const currentValue = pickNumber(r, ["currentValue", "value", "estimatedValue", "price"], 0);
+          const acquisitionPrice = pickNumber(r, ["acquisitionPrice", "purchasePrice"], 0);
+          const embeddedPhoto = imgs[idx]?.dataUrl || imgs[0]?.dataUrl || null;
+
+          const createdProp = await prisma.property.create({
             data: {
               organizationId: user.organizationId,
               name,
-              addressLine1: pickString(r, ["address", "addressLine1", "street"], "Address pending"),
+              addressLine1: pickString(r, ["addressLine1", "address", "street"], "Address pending"),
               city: pickString(r, ["city"], "Washington"),
               state: pickString(r, ["state"], "DC"),
-              zipCode: pickString(r, ["zip", "zipCode", "postalCode"], "20001"),
-              ownershipInfo: pickString(r, ["ownership", "owner", "entity"], "Dr. Joe Real Estate Holdings"),
+              zipCode: pickString(r, ["zipCode", "zip", "postalCode"], "20001"),
+              propertyType: (validPropTypes.has(rawType) ? rawType : "MULTI_FAMILY") as never,
+              ownershipInfo: pickString(r, ["ownershipInfo", "ownership", "owner", "entity"], "Dr. Joe Real Estate Holdings"),
+              currentValue: currentValue > 0 ? currentValue : null,
+              acquisitionPrice: acquisitionPrice > 0 ? acquisitionPrice : null,
+              imageUrl: embeddedPhoto,
+              notes: pickString(r, ["notes", "description", "summary"], item.summary) || null,
             },
           });
           created += 1;
+
+          // Also create extracted units (and optional tenant + lease) if present in the PDF/spreadsheet!
+          const rawUnits = Array.isArray(r.units) ? (r.units as Array<Record<string, unknown>>) : [];
+          for (let uIdx = 0; uIdx < rawUnits.length; uIdx++) {
+            const u = rawUnits[uIdx];
+            const unitNumber = pickString(u, ["unitNumber", "unit", "number"], String(uIdx + 1));
+            const rent = pickNumber(u, ["marketRent", "rent", "monthlyRent"], 1800);
+            const beds = Math.max(0, Math.round(pickNumber(u, ["bedrooms", "beds"], 2)));
+            const baths = Math.max(1, pickNumber(u, ["bathrooms", "baths"], 1));
+            const sqft = Math.round(pickNumber(u, ["squareFeet", "sqft"], 0));
+            const uStatusRaw = pickString(u, ["status"], "VACANT").toUpperCase();
+            const uStatus = ["OCCUPIED", "VACANT", "MAINTENANCE"].includes(uStatusRaw) ? uStatusRaw : "VACANT";
+
+            const createdUnit = await prisma.propertyUnit.create({
+              data: {
+                organizationId: user.organizationId,
+                propertyId: createdProp.id,
+                unitNumber,
+                bedrooms: beds,
+                bathrooms: baths,
+                squareFeet: sqft > 0 ? sqft : null,
+                marketRent: rent,
+                status: uStatus as never,
+              },
+            });
+
+            const tenantName = pickString(u, ["tenantName", "tenant", "resident"]);
+            if (tenantName) {
+              const createdTenant = await prisma.tenant.create({
+                data: {
+                  organizationId: user.organizationId,
+                  fullName: tenantName,
+                  email: pickString(u, ["tenantEmail", "email"]) || null,
+                  phone: pickString(u, ["tenantPhone", "phone"]) || null,
+                  notes: `Imported from ${item.fileName} (${createdProp.name} Unit ${unitNumber})`,
+                },
+              });
+              await prisma.lease.create({
+                data: {
+                  organizationId: user.organizationId,
+                  propertyId: createdProp.id,
+                  unitId: createdUnit.id,
+                  tenantId: createdTenant.id,
+                  startDate: new Date(),
+                  endDate: new Date(Date.now() + 365 * 86400000),
+                  monthlyRent: rent,
+                  securityDeposit: rent,
+                  status: "ACTIVE",
+                },
+              });
+            }
+          }
         }
         await archiveToCompanyDrive(item, "PROPERTY");
         archived = true;

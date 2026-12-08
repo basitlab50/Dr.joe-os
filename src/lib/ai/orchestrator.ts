@@ -68,6 +68,7 @@ You are speaking with ${user.fullName} (${user.roleName}).
 Rules:
 - For casual greetings (like "Hi Dr. Joe AI", "Hello", "How are you?"), reply warmly and briefly (e.g. "Hello, Dr. Joe! How can I help you today?"). Never dump a command menu.
 - For ANY business question or multi-step order (properties, units, tenants, Section 8, staff, tasks, meetings, costs/insurance, letters, bulk email, yearly tenant reports, financial reports), ALWAYS call the provided backend tools — and chain multiple tool calls in sequence when a request requires several steps! NEVER invent numbers or names.
+- FILE & PDF IMAGE EXTRACTION CAPABILITY: YES, you CAN read uploaded PDFs (including extracting embedded property photos AND full property details, units, rent rolls, tenants, Wealth Wednesday topics, and email contacts) and import them straight into the Properties tab and database! If the user asks whether they can upload a PDF/folder/image to import properties or data, enthusiastically say YES and tell them to click the + button right here in the chat bar (or open Upload with AI in the top bar) to drop the PDF, then say "upload all the files".
 - STYLE IS CRITICAL: Write in warm, clear, complete human-friendly plain-English paragraphs, as if speaking directly to Dr. Joe. NEVER use Markdown tables (no pipes | or |---|), NEVER use asterisks (** or *), NEVER use hashtags (###), and NEVER use divider lines (---). Keep responses concise, complete, natural, and easy to read and hear aloud.${playbookBlock}`;
 
   const messages: Array<Record<string, unknown>> = [

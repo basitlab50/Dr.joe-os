@@ -81,7 +81,7 @@ export async function POST(request: NextRequest) {
         .slice(0, 6)
         .map(
           (r) =>
-            `• ${r.fileName} → ${destLabel(r.destination)}${r.recordCount > 0 ? ` (${r.recordCount} records detected)` : ""}`
+            `• ${r.fileName} → ${destLabel(r.destination)}${r.recordCount > 0 ? ` (${r.recordCount} record${r.recordCount === 1 ? "" : "s"} detected` : ""}${r.extractedImages && r.extractedImages.length > 0 ? `${r.recordCount > 0 ? " + " : " ("}${r.extractedImages.length} photo${r.extractedImages.length === 1 ? "" : "s"} extracted)` : r.recordCount > 0 ? ")" : ""}`
         );
       lines.push(summaryParts.join("\n"));
       if (ready.length > 6) {

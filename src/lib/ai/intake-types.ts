@@ -53,6 +53,7 @@ export interface AnalyzedIntakeItem {
   linkedPropertyHint: string | null;
   extractedTextPreview: string;
   extractedRecords: Array<Record<string, unknown>>;
+  extractedImages?: Array<{ pageNumber: number; dataUrl: string; width: number; height: number }>;
   recordCount: number;
   selected: boolean;
 }

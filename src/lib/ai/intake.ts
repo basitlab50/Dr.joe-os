@@ -19,6 +19,7 @@ export interface ExtractedFilePayload {
   fileKind: AnalyzedIntakeItem["fileKind"];
   textContent: string;
   structuredRows: Array<Record<string, unknown>>;
+  extractedImages: Array<{ pageNumber: number; dataUrl: string; width: number; height: number }>;
   columns: string[];
 }
 
@@ -66,25 +67,47 @@ export async function extractFileContent(
         fileKind: "spreadsheet",
         textContent: `Columns: ${columns.join(", ")}\nTotal rows: ${allRows.length}\n${sampleText}`,
         structuredRows: allRows,
+        extractedImages: [],
         columns,
       };
     } catch {
       const raw = buffer.toString("utf8");
-      return { fileKind: "spreadsheet", textContent: raw.slice(0, 6000), structuredRows: [], columns: [] };
+      return { fileKind: "spreadsheet", textContent: raw.slice(0, 6000), structuredRows: [], extractedImages: [], columns: [] };
     }
   }
 
-  // 2. PDF
+  // 2. PDF (extracts BOTH full text AND embedded property/document photos!)
   if (ext === ".pdf" || mimeType === "application/pdf") {
     try {
       const parser = new PDFParse({ data: new Uint8Array(buffer) });
       const result = await parser.getText();
+      const extractedImages: ExtractedFilePayload["extractedImages"] = [];
+
+      try {
+        const imgRes = await parser.getImage({ imageDataUrl: true, imageThreshold: 100 });
+        for (const page of imgRes?.pages || []) {
+          for (const img of page.images || []) {
+            if (img.dataUrl && img.dataUrl.length <= 1_200_000 && extractedImages.length < 8) {
+              extractedImages.push({
+                pageNumber: page.pageNumber,
+                dataUrl: img.dataUrl,
+                width: img.width || 0,
+                height: img.height || 0,
+              });
+            }
+          }
+        }
+      } catch {
+        // Image extraction is best-effort; text extraction still proceeds cleanly
+      }
+
       await parser.destroy();
       const text = (result?.text || "").trim();
       return {
         fileKind: "pdf",
         textContent: text.slice(0, 10000) || "[Scanned or image-based PDF with no selectable text layer]",
         structuredRows: [],
+        extractedImages,
         columns: [],
       };
     } catch {
@@ -92,6 +115,7 @@ export async function extractFileContent(
         fileKind: "pdf",
         textContent: "[PDF file — text layer could not be extracted automatically]",
         structuredRows: [],
+        extractedImages: [],
         columns: [],
       };
     }
@@ -105,10 +129,11 @@ export async function extractFileContent(
         fileKind: "word",
         textContent: (result.value || "").trim().slice(0, 10000),
         structuredRows: [],
+        extractedImages: [],
         columns: [],
       };
     } catch {
-      return { fileKind: "word", textContent: "[Word document — could not extract text]", structuredRows: [], columns: [] };
+      return { fileKind: "word", textContent: "[Word document — could not extract text]", structuredRows: [], extractedImages: [], columns: [] };
     }
   }
 
@@ -128,16 +153,21 @@ export async function extractFileContent(
       fileKind: "text",
       textContent: raw.slice(0, 10000),
       structuredRows,
+      extractedImages: [],
       columns: structuredRows[0] ? Object.keys(structuredRows[0]) : [],
     };
   }
 
   // 5. Images
   if ([".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic"].includes(ext) || mimeType.startsWith("image/")) {
+    const safeMime = mimeType || (ext === ".png" ? "image/png" : "image/jpeg");
+    const dataUrl =
+      buffer.length <= 1_500_000 ? `data:${safeMime};base64,${buffer.toString("base64")}` : "";
     return {
       fileKind: "image",
-      textContent: `[Image file: ${fileName}, MIME: ${mimeType || "image"}, Size: ${Math.round(buffer.length / 1024)} KB]`,
+      textContent: `[Image file: ${fileName}, MIME: ${safeMime}, Size: ${Math.round(buffer.length / 1024)} KB]`,
       structuredRows: [],
+      extractedImages: dataUrl ? [{ pageNumber: 1, dataUrl, width: 0, height: 0 }] : [],
       columns: [],
     };
   }
@@ -146,6 +176,7 @@ export async function extractFileContent(
     fileKind: "other",
     textContent: `[Binary file: ${fileName}, MIME: ${mimeType || "unknown"}, Size: ${Math.round(buffer.length / 1024)} KB]`,
     structuredRows: [],
+    extractedImages: [],
     columns: [],
   };
 }
@@ -399,7 +430,9 @@ Return STRICT JSON with these exact keys:
   "documentCategory": "COMPANY" | "PROPERTY" | "TENANT" | "STAFF" | "FINANCIAL" | "MAINTENANCE" | "CONTRACT" | "SECTION8" | "MEETING" | "MARKETING",
   "linkedPropertyHint": string or null,
   "extractedRecords": [
-    // If file is a PDF/Word/TXT containing structured items (like Wealth Wednesday topics, tasks, tenants, properties, meetings, or expenses), extract up to 20 clean objects here!
+    // IMPORTANT: If the file is a PDF/Word/TXT containing PROPERTIES, extract EVERY property with:
+    // { "name": "...", "addressLine1": "...", "city": "...", "state": "...", "zipCode": "...", "propertyType": "SINGLE_FAMILY|MULTI_FAMILY|DUPLEX|TOWNHOUSE|APARTMENT|COMMERCIAL", "currentValue": 450000, "acquisitionPrice": 380000, "ownershipInfo": "...", "notes": "...", "units": [{ "unitNumber": "101", "bedrooms": 3, "bathrooms": 2, "marketRent": 2200, "status": "OCCUPIED|VACANT", "tenantName": "optional" }] }
+    // If it contains Wealth Wednesday topics, tasks, tenants, meetings, or expenses, extract up to 20 clean objects here!
     // For spreadsheets, leave extractedRecords as [] (the server already parsed all rows).
   ]
 }`;
@@ -461,6 +494,7 @@ Return STRICT JSON with these exact keys:
       linkedPropertyHint: parsed.linkedPropertyHint ? String(parsed.linkedPropertyHint) : null,
       extractedTextPreview: extracted.textContent.slice(0, 600),
       extractedRecords: finalRecords,
+      extractedImages: extracted.extractedImages,
       recordCount: finalRecords.length,
     };
   } catch {
