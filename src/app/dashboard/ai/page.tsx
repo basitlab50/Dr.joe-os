@@ -54,12 +54,54 @@ interface ParsedToolCall {
   downloadUrl?: string;
 }
 
+interface SentAttachmentBadge {
+  name: string;
+  sizeBytes: number;
+  mimeType: string;
+  previewUrl?: string | null;
+}
+
 interface ChatMessage {
   id: string;
   role: string;
   content: string;
+  attachments?: SentAttachmentBadge[];
   toolCallsJson?: string | null;
   createdAt?: string;
+}
+
+async function compressImageIfNeeded(file: File): Promise<File> {
+  if (!file.type.startsWith("image/") || file.size <= 900_000) return file;
+  try {
+    const imgUrl = URL.createObjectURL(file);
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = reject;
+      el.src = imgUrl;
+    });
+    URL.revokeObjectURL(imgUrl);
+
+    const maxDim = 1280;
+    const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+    const w = Math.max(1, Math.round(img.width * scale));
+    const h = Math.max(1, Math.round(img.height * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return file;
+    ctx.drawImage(img, 0, 0, w, h);
+
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((b) => resolve(b), "image/jpeg", 0.82)
+    );
+    if (!blob) return file;
+    const newName = file.name.replace(/\.[^.]+$/, ".jpg");
+    return new File([blob], newName, { type: "image/jpeg" });
+  } catch {
+    return file;
+  }
 }
 
 interface ConversationSummary {
@@ -476,44 +518,60 @@ export default function AIAssistantPage() {
       interactiveTranscriptRef.current = "";
       setVoiceStatus("Executing...");
 
-      // 1. If user has files staged in the composer box, send files + their instructions together!
+      // 1. If user has files staged in the composer box, send files one-by-one (avoids Vercel 4.5MB limit!) + show visual file cards!
       if (hasPendingFiles) {
         const filesToSend = [...pendingAttachments];
-        const fileNames = filesToSend
-          .slice(0, 4)
-          .map((p) => p.file.name)
-          .join(", ");
-        const extra = filesToSend.length > 4 ? ` + ${filesToSend.length - 4} more` : "";
-        const userBubble = trimmed
-          ? `Attached ${filesToSend.length} file${filesToSend.length === 1 ? "" : "s"} (${fileNames}${extra}):\n${trimmed}`
-          : `Attached ${filesToSend.length} file${filesToSend.length === 1 ? "" : "s"} (${fileNames}${extra}) for AI sorting`;
+        const attachmentBadges: SentAttachmentBadge[] = filesToSend.map((p) => ({
+          name: p.file.name,
+          sizeBytes: p.file.size,
+          mimeType: p.file.type,
+          previewUrl: p.file.type.startsWith("image/") ? p.previewUrl : null,
+        }));
 
-        setMessages((prev) => [...prev, { id: `u-att-${Date.now()}`, role: "USER", content: userBubble }]);
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `u-att-${Date.now()}`,
+            role: "USER",
+            content: trimmed,
+            attachments: attachmentBadges,
+          },
+        ]);
         setPendingAttachments([]);
         setAnalyzingFiles(true);
 
         try {
-          const fd = new FormData();
-          filesToSend.forEach((p) => {
-            fd.append("files", p.file);
-            fd.append("paths", p.relativePath);
-          });
-          if (trimmed) fd.append("instruction", trimmed);
+          const allNewItems: AnalyzedIntakeItem[] = [];
+          const fileErrors: string[] = [];
 
-          const res = await fetch("/api/ai/intake/analyze", { method: "POST", body: fd });
-          let data: { items?: AnalyzedIntakeItem[]; aiMessage?: string; error?: string } = {};
-          try {
-            data = await res.json();
-          } catch {
-            data = {
-              error:
-                res.status === 413
-                  ? "The uploaded file is larger than Vercel's 4.5 MB limit. Try uploading a smaller file or splitting large PDFs."
-                  : `Server returned status ${res.status} while reading your files.`,
-            };
+          for (const p of filesToSend) {
+            const uploadFile = await compressImageIfNeeded(p.file);
+            const fd = new FormData();
+            fd.append("files", uploadFile);
+            fd.append("paths", p.relativePath);
+            if (trimmed) fd.append("instruction", trimmed);
+
+            const res = await fetch("/api/ai/intake/analyze", { method: "POST", body: fd });
+            let data: { items?: AnalyzedIntakeItem[]; aiMessage?: string; error?: string } = {};
+            try {
+              data = await res.json();
+            } catch {
+              data = {
+                error:
+                  res.status === 413
+                    ? `"${p.file.name}" exceeds Vercel's 4.5 MB limit.`
+                    : `Server returned status ${res.status} for "${p.file.name}".`,
+              };
+            }
+            if (!res.ok) {
+              fileErrors.push(data.error || `Could not read "${p.file.name}" (HTTP ${res.status}).`);
+            } else if (Array.isArray(data.items)) {
+              allNewItems.push(...data.items);
+            }
           }
-          if (!res.ok) {
-            const errMsg = `I couldn't process those files: ${data.error || `HTTP ${res.status}`}.`;
+
+          if (allNewItems.length === 0) {
+            const errMsg = `I couldn't process your uploaded files:\n${fileErrors.join("\n") || "Unknown error."}`;
             setVoiceError(errMsg);
             setMessages((prev) => [
               ...prev,
@@ -522,28 +580,61 @@ export default function AIAssistantPage() {
             return;
           }
 
-          const newItems: AnalyzedIntakeItem[] = data.items || [];
-          const combined = [...stagedFiles, ...newItems];
+          const combined = [...stagedFiles, ...allNewItems];
           setStagedFiles(combined);
 
           const wantsImmediateImport =
-            /\b(upload all|import|add .* to|put .* in|save all|fill .* propert|create .* propert|go ahead)\b/i.test(
-              trimmed
-            );
-          const hasAmbiguous = newItems.some(
+            /\b(upload|import|add|put|save|fill|create|go ahead|sort all)\b/i.test(trimmed);
+          const confusedItems = allNewItems.filter(
             (it) => it.needsClarification || it.destination === "NEEDS_CLARIFICATION"
           );
 
-          if (wantsImmediateImport && !hasAmbiguous && newItems.length > 0) {
+          // If there's a property doc + a sibling image, auto-mark the image as PROPERTIES too so it doesn't pause unnecessarily!
+          const hasPropDoc = allNewItems.some((it) => it.destination === "PROPERTIES" && it.fileKind !== "image");
+          const normalizedCombined = hasPropDoc
+            ? combined.map((it) =>
+                it.fileKind === "image" && (it.needsClarification || it.destination === "NEEDS_CLARIFICATION")
+                  ? { ...it, destination: "PROPERTIES" as IntakeDestination, needsClarification: false, confidence: "HIGH" as const }
+                  : it
+              )
+            : combined;
+          if (hasPropDoc) setStagedFiles(normalizedCombined);
+
+          const remainingConfused = normalizedCombined.filter(
+            (it) => it.needsClarification || it.destination === "NEEDS_CLARIFICATION"
+          );
+
+          if (wantsImmediateImport && remainingConfused.length === 0) {
             setAnalyzingFiles(false);
             setSending(false);
-            await commitStagedFiles(combined, mode);
+            await commitStagedFiles(normalizedCombined, mode);
             return;
           }
 
-          const aiMsg =
-            data.aiMessage ||
-            `I analyzed ${newItems.length} file${newItems.length === 1 ? "" : "s"}. Review them below or say "upload all the files" to save them!`;
+          const destLabel = (d: string) =>
+            INTAKE_DESTINATIONS.find((opt) => opt.value === d)?.label || d;
+          const lines: string[] = [
+            `I finished reading ${allNewItems.length} file${allNewItems.length === 1 ? "" : "s"}:`,
+            ...normalizedCombined
+              .filter((it) => allNewItems.some((n) => n.id === it.id))
+              .map(
+                (r) =>
+                  `• ${r.fileName} → ${destLabel(r.destination)}${r.recordCount > 0 ? ` (${r.recordCount} record${r.recordCount === 1 ? "" : "s"} extracted)` : ""}`
+              ),
+          ];
+          if (fileErrors.length > 0) {
+            lines.push(`\nIssues:\n• ${fileErrors.join("\n• ")}`);
+          }
+          if (remainingConfused.length > 0) {
+            lines.push(`\nI need your direction on ${remainingConfused.length} file${remainingConfused.length === 1 ? "" : "s"}:`);
+            remainingConfused.forEach((c) => {
+              lines.push(`• ${c.fileName}: ${c.clarificationQuestion || "Where should I place this file?"}`);
+            });
+          } else {
+            lines.push(`\nEverything is ready! Click "Upload & Sort All" below or tell me "upload all the files" to save them into the system.`);
+          }
+
+          const aiMsg = lines.join("\n");
           setMessages((prev) => [
             ...prev,
             { id: `ai-intake-${Date.now()}`, role: "ASSISTANT", content: aiMsg },
@@ -1451,6 +1542,46 @@ export default function AIAssistantPage() {
                             : "border border-[var(--border-subtle)] bg-[var(--linen-soft)] text-[var(--ink-primary)]"
                         )}
                       >
+                        {m.attachments && m.attachments.length > 0 && (
+                          <div className="mb-2 flex flex-wrap gap-2">
+                            {m.attachments.map((att, idx) => {
+                              const isImg = att.mimeType.startsWith("image/");
+                              const isPdf = att.mimeType === "application/pdf" || att.name.toLowerCase().endsWith(".pdf");
+                              const isSheet = /\.(csv|xlsx|xls|tsv)$/i.test(att.name);
+                              return (
+                                <div
+                                  key={`${att.name}-${idx}`}
+                                  className="flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-2.5 py-1.5 text-xs text-white"
+                                >
+                                  {isImg && att.previewUrl ? (
+                                    <img
+                                      src={att.previewUrl}
+                                      alt={att.name}
+                                      className="h-9 w-9 shrink-0 rounded-lg object-cover border border-white/25"
+                                    />
+                                  ) : (
+                                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/15">
+                                      {isSheet ? (
+                                        <FileSpreadsheet className="h-4 w-4 text-emerald-200" />
+                                      ) : isPdf ? (
+                                        <FileText className="h-4 w-4 text-red-200" />
+                                      ) : (
+                                        <FileText className="h-4 w-4 text-sky-200" />
+                                      )}
+                                    </div>
+                                  )}
+                                  <div className="min-w-0 max-w-[190px]">
+                                    <div className="truncate font-semibold">{att.name}</div>
+                                    <div className="text-[10px] text-emerald-100/80">
+                                      {Math.max(1, Math.round(att.sizeBytes / 1024))} KB •{" "}
+                                      {isImg ? "Image" : isPdf ? "PDF" : isSheet ? "Spreadsheet" : "File"}
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
                         {m.content}
                       </div>
 
