@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, useRef } from "react";
 import Link from "next/link";
 import {
   Building2,
@@ -11,6 +11,10 @@ import {
   Users,
   Wrench,
   Calendar,
+  Upload,
+  Camera,
+  X,
+  Check,
 } from "lucide-react";
 import { PageHeader, StatusBadge, Modal, EmptyState } from "@/components/ui/Primitives";
 import { formatCurrency, formatDate } from "@/lib/format";
@@ -19,6 +23,12 @@ import {
   getNextRentCollectionDate,
   PROPERTY_IMAGE_PRESETS,
 } from "@/lib/property-images";
+import {
+  FACILITY_GROUPS,
+  PropertyInventoryPhoto,
+  compressPropertyPhotoToDataUrl,
+  encodePropertyNotes,
+} from "@/lib/property-inventory";
 
 interface PropertyItem {
   id: string;
@@ -55,11 +65,18 @@ export default function PropertiesPage() {
     zipCode: "",
     ownershipInfo: "",
     currentValue: "",
-    imageUrl: PROPERTY_IMAGE_PRESETS[0].url,
+    imageUrl: "",
+    plainNotes: "",
     initialUnitNumber: "101",
     initialUnitRent: "1500",
     initialUnitBeds: "2",
   });
+  const [selectedFacilities, setSelectedFacilities] = useState<string[]>([]);
+  const [customFacility, setCustomFacility] = useState("");
+  const [inventoryPhotos, setInventoryPhotos] = useState<PropertyInventoryPhoto[]>([]);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const heroPhotoInputRef = useRef<HTMLInputElement | null>(null);
+  const inventoryPhotoInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadProperties = useCallback(async () => {
     setLoading(true);
@@ -78,9 +95,68 @@ export default function PropertiesPage() {
     loadProperties();
   }, [loadProperties]);
 
+  const toggleFacility = (item: string) => {
+    setSelectedFacilities((prev) =>
+      prev.includes(item) ? prev.filter((x) => x !== item) : [...prev, item]
+    );
+  };
+
+  const addCustomFacility = () => {
+    const clean = customFacility.trim();
+    if (!clean) return;
+    if (!selectedFacilities.includes(clean)) {
+      setSelectedFacilities((prev) => [...prev, clean]);
+    }
+    setCustomFacility("");
+  };
+
+  const handleHeroPhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setUploadingPhoto(true);
+    try {
+      const dataUrl = await compressPropertyPhotoToDataUrl(file, 1200, 0.8);
+      setForm((prev) => ({ ...prev, imageUrl: dataUrl }));
+    } catch {
+      setError("Could not process that photo. Please try a JPG or PNG image.");
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
+  const handleInventoryPhotosUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = "";
+    if (files.length === 0) return;
+    setUploadingPhoto(true);
+    try {
+      const added: PropertyInventoryPhoto[] = [];
+      for (const file of files.slice(0, 8)) {
+        const dataUrl = await compressPropertyPhotoToDataUrl(file, 960, 0.72);
+        added.push({
+          id: `inv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          label: file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " "),
+          dataUrl,
+          uploadedAt: new Date().toISOString(),
+        });
+      }
+      setInventoryPhotos((prev) => [...prev, ...added].slice(0, 12));
+    } catch {
+      setError("Could not process one of those images.");
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    const encodedNotes = encodePropertyNotes({
+      plainNotes: form.plainNotes,
+      facilities: selectedFacilities,
+      inventoryPhotos,
+    });
     const payload = {
       name: form.name,
       propertyType: form.propertyType,
@@ -91,6 +167,7 @@ export default function PropertiesPage() {
       ownershipInfo: form.ownershipInfo || null,
       currentValue: form.currentValue ? Number(form.currentValue) : null,
       imageUrl: form.imageUrl || null,
+      notes: encodedNotes,
       initialUnits: form.initialUnitNumber
         ? [
             {
@@ -122,11 +199,15 @@ export default function PropertiesPage() {
       zipCode: "",
       ownershipInfo: "",
       currentValue: "",
-      imageUrl: PROPERTY_IMAGE_PRESETS[0].url,
+      imageUrl: "",
+      plainNotes: "",
       initialUnitNumber: "101",
       initialUnitRent: "1500",
       initialUnitBeds: "2",
     });
+    setSelectedFacilities([]);
+    setCustomFacility("");
+    setInventoryPhotos([]);
     loadProperties();
   };
 
@@ -299,7 +380,7 @@ export default function PropertiesPage() {
         </div>
       )}
 
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Add New Property">
+      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Add New Property" size="xl">
         {error && (
           <div className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
             {error}
@@ -335,23 +416,72 @@ export default function PropertiesPage() {
             </div>
           </div>
 
-          <div>
-            <label className="mb-1 block text-xs font-medium">House Exterior Photo</label>
-            <div className="grid grid-cols-4 gap-2">
-              {PROPERTY_IMAGE_PRESETS.map((preset) => (
+          {/* Main House Photo — Upload directly from computer */}
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--linen-soft)] p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs font-semibold text-[var(--ink-primary)]">
+                Property Main / Exterior Photo
+              </label>
+              <input
+                ref={heroPhotoInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleHeroPhotoUpload}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={uploadingPhoto}
+                onClick={() => heroPhotoInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#064E3B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#056B4B] disabled:opacity-50"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                {uploadingPhoto ? "Processing..." : form.imageUrl ? "Change Photo from Computer" : "Upload Photo from Computer"}
+              </button>
+            </div>
+
+            {form.imageUrl ? (
+              <div className="relative overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-white">
+                <img src={form.imageUrl} alt="Uploaded property" className="h-36 w-full object-cover" />
                 <button
-                  key={preset.url}
                   type="button"
-                  onClick={() => setForm({ ...form, imageUrl: preset.url })}
-                  className={`overflow-hidden rounded-lg border-2 text-left transition ${
-                    form.imageUrl === preset.url
-                      ? "border-[#064E3B] ring-2 ring-emerald-500/30"
-                      : "border-transparent opacity-75 hover:opacity-100"
-                  }`}
+                  onClick={() => setForm({ ...form, imageUrl: "" })}
+                  className="absolute right-2 top-2 rounded-full bg-black/70 p-1 text-white hover:bg-red-600"
+                  title="Remove photo"
                 >
-                  <img src={preset.url} alt={preset.label} className="h-12 w-full object-cover" />
+                  <X className="h-3.5 w-3.5" />
                 </button>
-              ))}
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => heroPhotoInputRef.current?.click()}
+                className="flex w-full flex-col items-center justify-center rounded-lg border-2 border-dashed border-[var(--border-subtle)] bg-white px-4 py-5 text-xs text-[var(--ink-muted)] hover:border-[#064E3B]"
+              >
+                <Camera className="mb-1.5 h-5 w-5 text-[#064E3B]" />
+                <span className="font-medium text-[var(--ink-primary)]">Click to upload house photo from your computer</span>
+                <span className="text-[11px]">JPG, PNG, or WebP</span>
+              </button>
+            )}
+
+            <div className="pt-1">
+              <div className="mb-1 text-[10px] text-[var(--ink-muted)]">Or pick a quick sample placeholder:</div>
+              <div className="grid grid-cols-4 gap-2">
+                {PROPERTY_IMAGE_PRESETS.map((preset) => (
+                  <button
+                    key={preset.url}
+                    type="button"
+                    onClick={() => setForm({ ...form, imageUrl: preset.url })}
+                    className={`overflow-hidden rounded-lg border-2 text-left transition ${
+                      form.imageUrl === preset.url
+                        ? "border-[#064E3B] ring-2 ring-emerald-500/30"
+                        : "border-transparent opacity-70 hover:opacity-100"
+                    }`}
+                  >
+                    <img src={preset.url} alt={preset.label} className="h-10 w-full object-cover" />
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
@@ -451,6 +581,123 @@ export default function PropertiesPage() {
                 />
               </div>
             </div>
+          </div>
+
+          {/* Tap-to-Add Facilities, Appliances & Furnishing Inventory */}
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--linen-soft)] p-3.5 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="text-xs font-semibold text-[#064E3B]">
+                Facilities, Appliances &amp; Items Included ({selectedFacilities.length} selected)
+              </div>
+              <span className="text-[10px] text-[var(--ink-muted)]">Tap any item to include</span>
+            </div>
+
+            {FACILITY_GROUPS.map((grp) => (
+              <div key={grp.group} className="space-y-1.5">
+                <div className="text-[11px] font-medium text-[var(--ink-muted)]">{grp.group}</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {grp.items.map((item) => {
+                    const active = selectedFacilities.includes(item);
+                    return (
+                      <button
+                        key={item}
+                        type="button"
+                        onClick={() => toggleFacility(item)}
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                          active
+                            ? "bg-[#064E3B] text-white"
+                            : "border border-[var(--border-subtle)] bg-white text-[var(--ink-secondary)] hover:border-[#064E3B]"
+                        }`}
+                      >
+                        {active && <Check className="h-3 w-3" />}
+                        {item}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+
+            {/* Custom Facility / Item */}
+            <div className="flex gap-2 pt-1">
+              <input
+                value={customFacility}
+                onChange={(e) => setCustomFacility(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    addCustomFacility();
+                  }
+                }}
+                placeholder="Add any other item (e.g. Patio Grill, Smart Lock, Blender...)"
+                className="flex-1 rounded-lg border border-[var(--border-subtle)] bg-white px-3 py-1.5 text-xs"
+              />
+              <button
+                type="button"
+                onClick={addCustomFacility}
+                className="rounded-lg border border-[#064E3B]/40 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-[#064E3B] hover:bg-emerald-100"
+              >
+                + Add Item
+              </button>
+            </div>
+          </div>
+
+          {/* Upload Move-In / Rental Condition Photos of Facilities & Items */}
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--linen-soft)] p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-semibold text-[#064E3B]">
+                  Move-In / Condition Photos of Facilities &amp; Items ({inventoryPhotos.length})
+                </div>
+                <div className="text-[11px] text-[var(--ink-muted)]">
+                  Upload photos of appliances, furniture, rooms, and facilities as proof of condition at rental time.
+                </div>
+              </div>
+              <input
+                ref={inventoryPhotoInputRef}
+                type="file"
+                multiple
+                accept="image/*"
+                onChange={handleInventoryPhotosUpload}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={uploadingPhoto}
+                onClick={() => inventoryPhotoInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#064E3B]/35 bg-white px-3 py-1.5 text-xs font-semibold text-[#064E3B] hover:bg-emerald-50 disabled:opacity-50"
+              >
+                <Camera className="h-3.5 w-3.5" /> Upload Item / Room Photos
+              </button>
+            </div>
+
+            {inventoryPhotos.length > 0 && (
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                {inventoryPhotos.map((ph) => (
+                  <div key={ph.id} className="relative rounded-lg border border-[var(--border-subtle)] bg-white p-1.5 space-y-1">
+                    <img src={ph.dataUrl} alt={ph.label} className="h-24 w-full rounded object-cover" />
+                    <input
+                      value={ph.label}
+                      onChange={(e) =>
+                        setInventoryPhotos((prev) =>
+                          prev.map((p) => (p.id === ph.id ? { ...p, label: e.target.value } : p))
+                        )
+                      }
+                      placeholder="Label (e.g. Kitchen Fridge)"
+                      className="w-full rounded border border-[var(--border-subtle)] px-2 py-1 text-[11px]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setInventoryPhotos((prev) => prev.filter((p) => p.id !== ph.id))}
+                      className="absolute right-2.5 top-2.5 rounded-full bg-black/70 p-1 text-white hover:bg-red-600"
+                      title="Remove photo"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="flex justify-end gap-2 pt-2">

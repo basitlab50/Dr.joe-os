@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useCallback, use } from "react";
+import React, { useEffect, useState, useCallback, use, useRef } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -17,10 +17,21 @@ import {
   ShieldCheck,
   Wrench,
   Printer,
+  Camera,
+  Check,
+  X,
+  Sofa,
 } from "lucide-react";
 import { StatusBadge, Modal } from "@/components/ui/Primitives";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { getPropertyImageUrl, getNextRentCollectionDate } from "@/lib/property-images";
+import {
+  FACILITY_GROUPS,
+  PropertyInventoryPhoto,
+  compressPropertyPhotoToDataUrl,
+  encodePropertyNotes,
+  parsePropertyNotes,
+} from "@/lib/property-inventory";
 
 interface PropertyDetail {
   id: string;
@@ -110,6 +121,13 @@ export default function PropertyDetailPage({
     squareFeet: "",
     marketRent: "1500",
   });
+  const [facilitiesModalOpen, setFacilitiesModalOpen] = useState(false);
+  const [editFacilities, setEditFacilities] = useState<string[]>([]);
+  const [customFacilityInput, setCustomFacilityInput] = useState("");
+  const [zoomPhoto, setZoomPhoto] = useState<PropertyInventoryPhoto | null>(null);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const heroUploadRef = useRef<HTMLInputElement | null>(null);
+  const conditionUploadRef = useRef<HTMLInputElement | null>(null);
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/properties/${id}`);
@@ -154,6 +172,68 @@ export default function PropertyDetailPage({
     load();
   };
 
+  const saveInventoryUpdate = async (nextFacilities: string[], nextPhotos: PropertyInventoryPhoto[], plainNotes: string) => {
+    if (!property) return;
+    const encoded = encodePropertyNotes({
+      plainNotes,
+      facilities: nextFacilities,
+      inventoryPhotos: nextPhotos,
+    });
+    const res = await fetch(`/api/properties/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ notes: encoded }),
+    });
+    if (res.ok) {
+      await load();
+    }
+  };
+
+  const handleUploadNewHeroPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !property) return;
+    setUploadingPhoto(true);
+    try {
+      const dataUrl = await compressPropertyPhotoToDataUrl(file, 1200, 0.8);
+      await fetch(`/api/properties/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imageUrl: dataUrl }),
+      });
+      await load();
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
+  const handleUploadConditionPhotos = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = "";
+    if (files.length === 0 || !property) return;
+    setUploadingPhoto(true);
+    try {
+      const parsed = parsePropertyNotes(property.notes);
+      const added: PropertyInventoryPhoto[] = [];
+      for (const file of files.slice(0, 6)) {
+        const dataUrl = await compressPropertyPhotoToDataUrl(file, 960, 0.72);
+        added.push({
+          id: `inv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          label: file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " "),
+          dataUrl,
+          uploadedAt: new Date().toISOString(),
+        });
+      }
+      await saveInventoryUpdate(
+        parsed.facilities,
+        [...parsed.inventoryPhotos, ...added].slice(0, 16),
+        parsed.plainNotes
+      );
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
   if (!property) {
     return <div className="p-6 text-sm text-[var(--ink-muted)]">Loading property details...</div>;
   }
@@ -175,6 +255,8 @@ export default function PropertyDetailPage({
   const pastMaintenance = property.maintenanceRequests.filter(
     (m) => m.status === "COMPLETED"
   );
+
+  const parsedInventory = parsePropertyNotes(property.notes);
 
   return (
     <div className="space-y-6">
@@ -222,6 +304,22 @@ export default function PropertyDetailPage({
               alt={`${property.name} exterior`}
               className="h-full w-full object-cover"
             />
+            <input
+              ref={heroUploadRef}
+              type="file"
+              accept="image/*"
+              onChange={handleUploadNewHeroPhoto}
+              className="hidden"
+            />
+            <button
+              type="button"
+              disabled={uploadingPhoto}
+              onClick={() => heroUploadRef.current?.click()}
+              className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-lg bg-black/70 px-3 py-1.5 text-[11px] font-semibold text-white backdrop-blur-xs hover:bg-[#064E3B]"
+            >
+              <Camera className="h-3.5 w-3.5" />
+              {uploadingPhoto ? "Uploading..." : "Change Photo"}
+            </button>
             <div className="absolute left-3 top-3 rounded-full bg-black/65 px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-white backdrop-blur-xs">
               {property.propertyType.replace(/_/g, " ")}
             </div>
@@ -288,6 +386,120 @@ export default function PropertyDetailPage({
         </div>
       </div>
 
+      {/* Facilities, Appliances & Move-In Rental Condition Photos */}
+      <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-5 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="flex items-center gap-2 text-base font-semibold text-[var(--ink-primary)]">
+              <Sofa className="h-4 w-4 text-[#064E3B]" />
+              Facilities, Appliances &amp; Move-In Condition Photos
+            </h2>
+            <p className="text-xs text-[var(--ink-muted)]">
+              Included amenities, furnishings, appliances, and visual proof of condition at rental time.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setEditFacilities(parsedInventory.facilities);
+                setCustomFacilityInput("");
+                setFacilitiesModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--linen-warm)]"
+            >
+              <Plus className="h-3.5 w-3.5 text-[#064E3B]" /> Manage Facilities
+            </button>
+            <input
+              ref={conditionUploadRef}
+              type="file"
+              multiple
+              accept="image/*"
+              onChange={handleUploadConditionPhotos}
+              className="hidden"
+            />
+            <button
+              type="button"
+              disabled={uploadingPhoto}
+              onClick={() => conditionUploadRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#064E3B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#056B4B] disabled:opacity-50"
+            >
+              <Camera className="h-3.5 w-3.5" />
+              {uploadingPhoto ? "Uploading..." : "Upload Condition Photos"}
+            </button>
+          </div>
+        </div>
+
+        {/* Facilities Chips */}
+        {parsedInventory.facilities.length > 0 ? (
+          <div className="flex flex-wrap gap-2">
+            {parsedInventory.facilities.map((item) => (
+              <span
+                key={item}
+                className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-900"
+              >
+                <Check className="h-3 w-3 text-[#064E3B]" /> {item}
+              </span>
+            ))}
+          </div>
+        ) : (
+          <div className="rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--linen-soft)] px-4 py-3 text-xs text-[var(--ink-muted)]">
+            No facilities or furnishings listed yet. Click <strong>Manage Facilities</strong> to tap-add items like Gym, Swimming Pool, Refrigerator, Beds, Sofa, or Kitchen Utensils.
+          </div>
+        )}
+
+        {/* Condition Photos Grid */}
+        {parsedInventory.inventoryPhotos.length > 0 && (
+          <div>
+            <div className="mb-2 text-xs font-semibold text-[var(--ink-secondary)]">
+              Rental / Move-In Condition Photos ({parsedInventory.inventoryPhotos.length})
+            </div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+              {parsedInventory.inventoryPhotos.map((ph) => (
+                <div
+                  key={ph.id}
+                  className="group relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--linen-soft)]"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setZoomPhoto(ph)}
+                    className="block w-full text-left"
+                  >
+                    <img
+                      src={ph.dataUrl}
+                      alt={ph.label}
+                      className="h-32 w-full object-cover transition-transform group-hover:scale-105"
+                    />
+                    <div className="px-2.5 py-2">
+                      <div className="truncate text-xs font-semibold text-[var(--ink-primary)]">
+                        {ph.label || "Condition Photo"}
+                      </div>
+                      <div className="text-[10px] text-[var(--ink-muted)]">
+                        Added {formatDate(ph.uploadedAt)}
+                      </div>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      saveInventoryUpdate(
+                        parsedInventory.facilities,
+                        parsedInventory.inventoryPhotos.filter((p) => p.id !== ph.id),
+                        parsedInventory.plainNotes
+                      )
+                    }
+                    className="absolute right-2 top-2 rounded-full bg-black/70 p-1 text-white opacity-0 transition-opacity group-hover:opacity-100 hover:bg-red-600"
+                    title="Delete photo"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
       {/* Who Rents This Property — Tenants, Rent Amounts & Collection Dates */}
       <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface)] p-5 shadow-xs">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -307,7 +519,9 @@ export default function PropertyDetailPage({
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {property.units.map((u) => {
             const lease = u.leases[0];
-            return (
+            const parsedInventory = parsePropertyNotes(property.notes);
+
+  return (
               <div
                 key={u.id}
                 className="rounded-xl border border-[var(--border-subtle)] bg-[var(--linen-soft)]/60 p-4"
@@ -572,6 +786,123 @@ export default function PropertyDetailPage({
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* Manage Facilities & Appliances Modal */}
+      <Modal
+        open={facilitiesModalOpen}
+        onClose={() => setFacilitiesModalOpen(false)}
+        title="Manage Property Facilities, Appliances & Items"
+        size="lg"
+      >
+        <div className="space-y-4 text-xs">
+          {FACILITY_GROUPS.map((grp) => (
+            <div key={grp.group} className="space-y-1.5">
+              <div className="font-semibold text-[var(--ink-muted)]">{grp.group}</div>
+              <div className="flex flex-wrap gap-1.5">
+                {grp.items.map((item) => {
+                  const active = editFacilities.includes(item);
+                  return (
+                    <button
+                      key={item}
+                      type="button"
+                      onClick={() =>
+                        setEditFacilities((prev) =>
+                          prev.includes(item) ? prev.filter((x) => x !== item) : [...prev, item]
+                        )
+                      }
+                      className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium ${
+                        active
+                          ? "bg-[#064E3B] text-white"
+                          : "border border-[var(--border-subtle)] bg-[var(--linen-soft)] text-[var(--ink-secondary)] hover:border-[#064E3B]"
+                      }`}
+                    >
+                      {active && <Check className="h-3 w-3" />}
+                      {item}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+
+          <div className="flex gap-2">
+            <input
+              value={customFacilityInput}
+              onChange={(e) => setCustomFacilityInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  const clean = customFacilityInput.trim();
+                  if (clean && !editFacilities.includes(clean)) {
+                    setEditFacilities((prev) => [...prev, clean]);
+                  }
+                  setCustomFacilityInput("");
+                }
+              }}
+              placeholder="Add custom item (e.g. Patio Grill, Smart Thermostat...)"
+              className="flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-2 text-xs"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                const clean = customFacilityInput.trim();
+                if (clean && !editFacilities.includes(clean)) {
+                  setEditFacilities((prev) => [...prev, clean]);
+                }
+                setCustomFacilityInput("");
+              }}
+              className="rounded-lg border border-[#064E3B]/35 bg-emerald-50 px-3 py-2 font-semibold text-[#064E3B]"
+            >
+              + Add
+            </button>
+          </div>
+
+          <div className="flex justify-end gap-2 border-t border-[var(--border-subtle)] pt-3">
+            <button
+              type="button"
+              onClick={() => setFacilitiesModalOpen(false)}
+              className="rounded-lg border border-[var(--border-subtle)] px-4 py-2 font-medium"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                await saveInventoryUpdate(
+                  editFacilities,
+                  parsedInventory.inventoryPhotos,
+                  parsedInventory.plainNotes
+                );
+                setFacilitiesModalOpen(false);
+              }}
+              className="rounded-lg bg-[#064E3B] px-4 py-2 font-semibold text-white hover:bg-[#056B4B]"
+            >
+              Save Facilities
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Condition Photo Zoom Modal */}
+      <Modal
+        open={Boolean(zoomPhoto)}
+        onClose={() => setZoomPhoto(null)}
+        title={zoomPhoto?.label || "Condition Photo"}
+        size="xl"
+      >
+        {zoomPhoto && (
+          <div className="space-y-2 text-center">
+            <img
+              src={zoomPhoto.dataUrl}
+              alt={zoomPhoto.label}
+              className="mx-auto max-h-[68vh] rounded-xl object-contain"
+            />
+            <div className="text-xs text-[var(--ink-muted)]">
+              Uploaded {formatDate(zoomPhoto.uploadedAt)}
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );
