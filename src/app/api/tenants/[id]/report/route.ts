@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth";
 import { recordAuditLog } from "@/lib/audit";
 import { sendTermiiEmail } from "@/lib/termii";
+import { normalizePhoneNumber, sendSms } from "@/lib/sms";
 
 function money(val: number): string {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(val);
@@ -329,6 +330,7 @@ export async function POST(
   const body = await request.json().catch(() => ({}));
   const type = String(body.type || "yearly").toLowerCase();
   const year = String(body.year || "2026");
+  const channel = String(body.channel || "email").toLowerCase(); // email | sms | both
 
   const data = await loadTenantReportData(user.organizationId, id, year);
   if (!data) {
@@ -336,9 +338,18 @@ export async function POST(
   }
 
   const { tenant, summary, transactions, maintenance } = data;
-  if (!tenant.email) {
+  const wantEmail = channel === "email" || channel === "both";
+  const wantSms = channel === "sms" || channel === "both";
+
+  if (wantEmail && !wantSms && !tenant.email) {
     return NextResponse.json(
       { error: `${tenant.fullName} does not have an email address on file.` },
+      { status: 400 }
+    );
+  }
+  if (wantSms && !wantEmail && !tenant.phone) {
+    return NextResponse.json(
+      { error: `${tenant.fullName} does not have a phone number on file.` },
       { status: 400 }
     );
   }
@@ -360,38 +371,83 @@ export async function POST(
     `${tenant.organization.name || "Dr. Joe Property Management"}`,
   ].join("\n");
 
-  const sendRes = await sendTermiiEmail({
-    to: tenant.email,
-    recipientName: tenant.fullName,
-    subject,
-    body: emailBody,
-    senderName: tenant.organization.name || "Dr. Joe Property Management",
-  });
+  const smsText = `${tenant.organization.name || "Dr. Joe Property Mgmt"} — ${summary.yearLabel} Summary for ${tenant.fullName}: Paid ${money(summary.totalPaid)}, Balance Due ${money(summary.balanceOwed)}, Maintenance Tickets: ${maintenance.length}. Reply if you need a PDF copy.`;
 
-  const record = await prisma.outboundCommunication.create({
-    data: {
-      organizationId: user.organizationId,
+  let emailRes: { ok: boolean; provider: string; error?: string } | null = null;
+  let smsRes: { ok: boolean; provider: string; error?: string } | null = null;
+  let record = null;
+
+  if (wantEmail && tenant.email) {
+    emailRes = await sendTermiiEmail({
+      to: tenant.email,
       recipientName: tenant.fullName,
-      recipientEmail: tenant.email,
       subject,
       body: emailBody,
-      letterType: "YEARLY_TENANT_REPORT",
-      status: sendRes.ok ? "SENT" : "FAILED",
-      sentById: user.id,
-    },
-  });
+      senderName: tenant.organization.name || "Dr. Joe Property Management",
+    });
+
+    record = await prisma.outboundCommunication.create({
+      data: {
+        organizationId: user.organizationId,
+        recipientName: tenant.fullName,
+        recipientEmail: tenant.email,
+        subject,
+        body: emailBody,
+        letterType: "YEARLY_TENANT_REPORT",
+        status: emailRes.ok ? "SENT" : "FAILED",
+        sentById: user.id,
+      },
+    });
+  }
+
+  if (wantSms && tenant.phone) {
+    const normalizedPhone = normalizePhoneNumber(tenant.phone);
+    smsRes = await sendSms({
+      to: normalizedPhone,
+      recipientName: tenant.fullName,
+      message: smsText,
+    });
+
+    record = await prisma.outboundCommunication.create({
+      data: {
+        organizationId: user.organizationId,
+        recipientName: tenant.fullName,
+        recipientEmail: normalizedPhone || tenant.phone,
+        subject: `SMS: ${subject}`,
+        body: smsText,
+        letterType: "TENANT_SMS_REPORT",
+        status: smsRes.ok ? "SENT" : "FAILED",
+        sentById: user.id,
+      },
+    });
+  }
+
+  const overallOk = Boolean((!wantEmail || emailRes?.ok) && (!wantSms || smsRes?.ok));
+  const summaryChannels = [
+    emailRes ? `Email (${emailRes.provider})` : null,
+    smsRes ? `SMS (${smsRes.provider})` : null,
+  ]
+    .filter(Boolean)
+    .join(" + ");
 
   await recordAuditLog({
     organizationId: user.organizationId,
     actorUserId: user.id,
-    action: "TENANT_REPORT_EMAILED",
+    action: wantSms && !wantEmail ? "TENANT_REPORT_SMS_SENT" : "TENANT_REPORT_EMAILED",
     entityType: "Tenant",
     entityId: tenant.id,
-    summary: `Emailed ${summary.yearLabel} ${type} report to ${tenant.fullName} (${tenant.email}) via ${sendRes.provider === "termii" ? "Termii" : "Local Log"}`,
+    summary: `Sent ${summary.yearLabel} ${type} report to ${tenant.fullName} via ${summaryChannels || channel}`,
   });
 
   return NextResponse.json(
-    { sent: sendRes.ok, provider: sendRes.provider, error: sendRes.error, record },
-    { status: sendRes.ok ? 201 : 502 }
+    {
+      sent: overallOk,
+      provider: smsRes?.provider || emailRes?.provider || "local_log",
+      email: emailRes,
+      sms: smsRes,
+      error: emailRes?.error || smsRes?.error,
+      record,
+    },
+    { status: overallOk ? 201 : 502 }
   );
 }

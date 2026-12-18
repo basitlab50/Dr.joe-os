@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth";
 import { recordAuditLog } from "@/lib/audit";
 import { getTermiiConfig, sendTermiiBulkEmails, sendTermiiEmail } from "@/lib/termii";
+import { getSmsConfig } from "@/lib/sms";
 
 const contactSchema = z.object({
   kind: z.literal("contact"),
@@ -56,7 +57,7 @@ export async function GET() {
   if ("error" in auth) return auth.error;
   const { user } = auth;
 
-  const [contacts, campaigns, outbound] = await Promise.all([
+  const [contacts, campaigns, outbound, tenants] = await Promise.all([
     prisma.emailContact.findMany({
       where: { organizationId: user.organizationId },
       orderBy: { fullName: "asc" },
@@ -70,14 +71,27 @@ export async function GET() {
       orderBy: { sentAt: "desc" },
       take: 50,
     }),
+    prisma.tenant.findMany({
+      where: { organizationId: user.organizationId, status: "ACTIVE" },
+      select: { id: true, fullName: true, phone: true, email: true },
+      orderBy: { fullName: "asc" },
+    }),
   ]);
 
   const termii = getTermiiConfig();
+  const sms = getSmsConfig();
   return NextResponse.json({
     contacts,
     campaigns,
     outbound,
+    tenantsWithPhone: tenants.filter((t) => Boolean(t.phone?.trim())),
     termii: { configured: termii.configured, missingVars: termii.missingVars },
+    sms: {
+      configured: sms.configured,
+      provider: sms.provider,
+      senderId: sms.senderId,
+      missingVars: sms.missingVars,
+    },
   });
 }
 

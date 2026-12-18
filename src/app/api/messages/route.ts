@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth";
 import { recordAuditLog } from "@/lib/audit";
+import { normalizePhoneNumber, sendSms } from "@/lib/sms";
 
 const sendMessageSchema = z.object({
   threadId: z.string().optional(),
@@ -11,6 +12,8 @@ const sendMessageSchema = z.object({
   participantNames: z.string().optional(),
   linkedProperty: z.string().optional().nullable(),
   body: z.string().min(1, "Message cannot be empty"),
+  sendViaSms: z.boolean().optional(),
+  smsPhone: z.string().optional().nullable(),
 });
 
 export async function GET(request: NextRequest) {
@@ -48,12 +51,12 @@ export async function GET(request: NextRequest) {
   const [staff, tenants, properties] = await Promise.all([
     prisma.user.findMany({
       where: { organizationId: user.organizationId, status: "ACTIVE" },
-      select: { id: true, fullName: true, jobTitle: true },
+      select: { id: true, fullName: true, jobTitle: true, phone: true },
       orderBy: { fullName: "asc" },
     }),
     prisma.tenant.findMany({
       where: { organizationId: user.organizationId, status: "ACTIVE" },
-      select: { id: true, fullName: true },
+      select: { id: true, fullName: true, phone: true },
       orderBy: { fullName: "asc" },
     }),
     prisma.property.findMany({
@@ -80,7 +83,30 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { threadId, title, threadType, participantNames, linkedProperty, body } = parsed.data;
+  const { threadId, title, threadType, participantNames, linkedProperty, body, sendViaSms, smsPhone } = parsed.data;
+
+  const dispatchOptionalSms = async (recipientLabel: string) => {
+    if (!sendViaSms || !smsPhone?.trim()) return null;
+    const normalized = normalizePhoneNumber(smsPhone);
+    const res = await sendSms({
+      to: normalized,
+      recipientName: recipientLabel,
+      message: body,
+    });
+    await prisma.outboundCommunication.create({
+      data: {
+        organizationId: user.organizationId,
+        recipientName: recipientLabel,
+        recipientEmail: normalized || smsPhone.trim(),
+        subject: `SMS Message — ${recipientLabel}`,
+        body,
+        letterType: "SMS_MESSAGE",
+        status: res.ok ? "SENT" : "FAILED",
+        sentById: user.id,
+      },
+    });
+    return res;
+  };
 
   if (threadId) {
     const existing = await prisma.messageThread.findFirst({
@@ -90,6 +116,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Conversation thread not found." }, { status: 404 });
     }
 
+    const smsResult = await dispatchOptionalSms(existing.title);
+
     const message = await prisma.messageItem.create({
       data: {
         organizationId: user.organizationId,
@@ -97,7 +125,7 @@ export async function POST(request: NextRequest) {
         senderName: user.fullName,
         senderRole: user.roleName,
         senderUserId: user.id,
-        body,
+        body: smsResult ? `${body} [SMS ${smsResult.ok ? "Sent" : "Failed"}]` : body,
         isFromOwner: true,
       },
     });
@@ -107,11 +135,12 @@ export async function POST(request: NextRequest) {
       data: { updatedAt: new Date(), unreadCount: 0 },
     });
 
-    return NextResponse.json({ message, threadId: existing.id }, { status: 201 });
+    return NextResponse.json({ message, threadId: existing.id, smsResult }, { status: 201 });
   }
 
   // Create a brand-new thread with initial message
   const threadTitle = title?.trim() || participantNames?.trim() || "New Conversation";
+  const smsResult = await dispatchOptionalSms(threadTitle);
   const thread = await prisma.messageThread.create({
     data: {
       organizationId: user.organizationId,
@@ -126,7 +155,7 @@ export async function POST(request: NextRequest) {
           senderName: user.fullName,
           senderRole: user.roleName,
           senderUserId: user.id,
-          body,
+          body: smsResult ? `${body} [SMS ${smsResult.ok ? "Sent" : "Failed"}]` : body,
           isFromOwner: true,
         },
       },
@@ -140,10 +169,10 @@ export async function POST(request: NextRequest) {
     action: "MESSAGE_THREAD_CREATED",
     entityType: "MessageThread",
     entityId: thread.id,
-    summary: `Started ${threadType} conversation "${thread.title}"`,
+    summary: `Started ${threadType} conversation "${thread.title}"${smsResult ? " (+ SMS)" : ""}`,
   });
 
-  return NextResponse.json({ thread }, { status: 201 });
+  return NextResponse.json({ thread, smsResult }, { status: 201 });
 }
 
 export async function PATCH(request: NextRequest) {

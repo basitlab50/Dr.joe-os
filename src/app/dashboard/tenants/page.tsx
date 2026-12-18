@@ -18,6 +18,7 @@ import {
   Printer,
   Pencil,
   AlertCircle,
+  Smartphone,
 } from "lucide-react";
 import { PageHeader, StatCard, StatusBadge, Modal, EmptyState } from "@/components/ui/Primitives";
 import { formatCurrency, formatDate } from "@/lib/format";
@@ -93,8 +94,14 @@ export default function TenantsPage() {
   const [sharingMsg, setSharingMsg] = useState<string | null>(null);
   const [sendingReport, setSendingReport] = useState(false);
   const [bulkReportOpen, setBulkReportOpen] = useState(false);
+  const [bulkChannel, setBulkChannel] = useState<"email" | "sms" | "both">("both");
   const [bulkSending, setBulkSending] = useState(false);
   const [bulkDoneMsg, setBulkDoneMsg] = useState<string | null>(null);
+  const [smsModalOpen, setSmsModalOpen] = useState(false);
+  const [sendingSms, setSendingSms] = useState(false);
+  const [smsForm, setSmsForm] = useState({ recipientName: "", phone: "", message: "" });
+  const [bulkSmsOpen, setBulkSmsOpen] = useState(false);
+  const [bulkSmsText, setBulkSmsText] = useState("");
   const [editOpen, setEditOpen] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
   const [editForm, setEditForm] = useState({
@@ -192,25 +199,97 @@ export default function TenantsPage() {
     load();
   };
 
-  const emailTenantReport = async (tenant: TenantItem, type: "yearly" | "rent" | "maintenance") => {
+  const emailTenantReport = async (
+    tenant: TenantItem,
+    type: "yearly" | "rent" | "maintenance",
+    channel: "email" | "sms" = "email"
+  ) => {
     setSendingReport(true);
     setSharingMsg(null);
     try {
       const res = await fetch(`/api/tenants/${tenant.id}/report`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type, year: reportYear }),
+        body: JSON.stringify({ type, year: reportYear, channel }),
       });
       const data = await res.json();
       if (!res.ok) {
-        setSharingMsg(data.error || "Could not email report.");
+        setSharingMsg(data.error || `Could not send ${channel.toUpperCase()} report.`);
       } else {
         setSharingMsg(
-          `Emailed ${reportYear === "all" ? "Full" : reportYear} ${type} report to ${tenant.fullName} (${tenant.email}) & logged in Sent Letters.`
+          channel === "sms"
+            ? `Sent SMS ${reportYear === "all" ? "Full" : reportYear} ${type} summary to ${tenant.fullName} (${tenant.phone}) via ${data.provider === "local_log" ? "SMS Log (API Ready)" : String(data.provider).toUpperCase()}.`
+            : `Emailed ${reportYear === "all" ? "Full" : reportYear} ${type} report to ${tenant.fullName} (${tenant.email}) & logged in Sent Letters.`
         );
       }
     } finally {
       setSendingReport(false);
+    }
+  };
+
+  const openDirectSms = (tenant: TenantItem) => {
+    setSmsForm({
+      recipientName: tenant.fullName,
+      phone: tenant.phone || "",
+      message: `Hello ${tenant.fullName}, this is Dr. Joe Property Management regarding your residence${tenant.leases[0] ? ` at ${tenant.leases[0].property.name} (Unit ${tenant.leases[0].unit.unitNumber})` : ""}. `,
+    });
+    setSmsModalOpen(true);
+  };
+
+  const handleSendDirectSms = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!smsForm.phone.trim() || !smsForm.message.trim()) return;
+    setSendingSms(true);
+    try {
+      const res = await fetch("/api/sms", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          recipients: [{ name: smsForm.recipientName || "Tenant", phone: smsForm.phone.trim() }],
+          message: smsForm.message.trim(),
+          category: "SMS_MESSAGE",
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setSmsModalOpen(false);
+        setSharingMsg(
+          `SMS sent to ${smsForm.recipientName} (${smsForm.phone}) via ${data.provider === "local_log" ? "SMS Log (API Ready)" : String(data.provider).toUpperCase()}.`
+        );
+      } else {
+        setSharingMsg(data.error || "Failed to send SMS.");
+      }
+    } finally {
+      setSendingSms(false);
+    }
+  };
+
+  const handleSendBulkSms = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const eligible = tenants.filter((t) => t.status === "ACTIVE" && t.phone?.trim());
+    if (eligible.length === 0 || !bulkSmsText.trim()) return;
+    setSendingSms(true);
+    try {
+      const res = await fetch("/api/sms", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          recipients: eligible.map((t) => ({ name: t.fullName, phone: t.phone! })),
+          message: bulkSmsText.trim(),
+          category: "SMS_CAMPAIGN",
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setBulkSmsOpen(false);
+        setBulkSmsText("");
+        setBulkDoneMsg(
+          `Sent Bulk SMS to ${data.sentCount}/${data.total} active tenants via ${data.provider === "local_log" ? "SMS Log (API Ready)" : String(data.provider).toUpperCase()}.`
+        );
+        setTimeout(() => setBulkDoneMsg(null), 6000);
+      }
+    } finally {
+      setSendingSms(false);
     }
   };
 
@@ -319,21 +398,40 @@ export default function TenantsPage() {
   };
 
   const sendBulkYearlyReports = async () => {
-    const eligible = tenants.filter((t) => t.status === "ACTIVE" && t.email);
+    const eligible = tenants.filter((t) => {
+      if (t.status !== "ACTIVE") return false;
+      if (bulkChannel === "email") return Boolean(t.email);
+      if (bulkChannel === "sms") return Boolean(t.phone);
+      return Boolean(t.email || t.phone);
+    });
     if (eligible.length === 0) return;
     setBulkSending(true);
     let sent = 0;
     try {
       for (const t of eligible) {
+        const effectiveChannel =
+          bulkChannel === "both"
+            ? t.email && t.phone
+              ? "both"
+              : t.email
+                ? "email"
+                : "sms"
+            : bulkChannel;
         const res = await fetch(`/api/tenants/${t.id}/report`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ type: "yearly", year: reportYear === "all" ? "2026" : reportYear }),
+          body: JSON.stringify({
+            type: "yearly",
+            year: reportYear === "all" ? "2026" : reportYear,
+            channel: effectiveChannel,
+          }),
         });
         if (res.ok) sent += 1;
       }
       setBulkReportOpen(false);
-      setBulkDoneMsg(`Dispatched yearly tenant reports to ${sent} active tenant${sent === 1 ? "" : "s"} and logged in Sent Letters.`);
+      setBulkDoneMsg(
+        `Dispatched yearly tenant reports (${bulkChannel.toUpperCase()}) to ${sent} active tenant${sent === 1 ? "" : "s"} and logged in Sent Letters & SMS.`
+      );
       setTimeout(() => setBulkDoneMsg(null), 6000);
     } finally {
       setBulkSending(false);
@@ -344,9 +442,16 @@ export default function TenantsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Tenant Directory & Leases"
-        subtitle="Manage tenant profiles, unit assignments, yearly reports, and direct Email / WhatsApp sharing."
+        subtitle="Manage tenant profiles, unit assignments, yearly reports, and direct Email / SMS / WhatsApp sharing."
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setBulkSmsOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-sky-300 bg-sky-50 px-3.5 py-2 text-xs font-semibold text-sky-900 hover:bg-sky-100"
+            >
+              <Smartphone className="h-3.5 w-3.5" /> Bulk SMS Tenants
+            </button>
             <button
               type="button"
               onClick={() => setBulkReportOpen(true)}
@@ -770,7 +875,7 @@ export default function TenantsPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="font-semibold text-emerald-950 flex items-center gap-1.5">
                     <Printer className="h-4 w-4 text-[#064E3B]" />
-                    Export & Share Tenant Reports (PDF, CSV, Email & WhatsApp)
+                    Export & Share Tenant Reports (PDF, CSV, Email, SMS & WhatsApp)
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="text-[11px] font-medium text-emerald-900">Report Period:</span>
@@ -852,11 +957,26 @@ export default function TenantsPage() {
                   <button
                     type="button"
                     disabled={sendingReport || !selectedTenant.email}
-                    onClick={() => emailTenantReport(selectedTenant, "yearly")}
+                    onClick={() => emailTenantReport(selectedTenant, "yearly", "email")}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
                   >
                     <Mail className="h-3.5 w-3.5" />
-                    {sendingReport ? "Emailing..." : "Email Yearly Report to Tenant"}
+                    {sendingReport ? "Sending..." : "Email Yearly Report"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={sendingReport || !selectedTenant.phone}
+                    onClick={() => emailTenantReport(selectedTenant, "yearly", "sms")}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-sky-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-800 disabled:opacity-50"
+                  >
+                    <Smartphone className="h-3.5 w-3.5" /> Send SMS Report
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openDirectSms(selectedTenant)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-sky-300 bg-sky-50 px-3 py-1.5 text-xs font-semibold text-sky-900 hover:bg-sky-100"
+                  >
+                    <Smartphone className="h-3.5 w-3.5" /> Send Direct SMS
                   </button>
                   <button
                     type="button"
@@ -1122,20 +1242,35 @@ export default function TenantsPage() {
       >
         <div className="space-y-4 text-xs">
           <p className="text-[var(--ink-secondary)] leading-relaxed">
-            This will generate and email an individualized yearly rent, balance, and maintenance report to every active tenant with an email address on file (
-            <strong>{tenants.filter((t) => t.status === "ACTIVE" && t.email).length} tenants</strong>) and log each delivery in Sent Letters & Audit Log.
+            This will generate and dispatch an individualized yearly rent, balance, and maintenance report to every active tenant on file (
+            <strong>{tenants.filter((t) => t.status === "ACTIVE" && t.email).length} with email</strong>,{" "}
+            <strong>{tenants.filter((t) => t.status === "ACTIVE" && t.phone).length} with SMS phone</strong>) and log each delivery in Sent Letters & SMS.
           </p>
-          <div>
-            <label className="mb-1 block font-medium">Statement Year</label>
-            <select
-              value={reportYear === "all" ? "2026" : reportYear}
-              onChange={(e) => setReportYear(e.target.value)}
-              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-2 text-xs"
-            >
-              <option value="2026">2026 Annual Statement</option>
-              <option value="2025">2025 Annual Statement</option>
-              <option value="2024">2024 Annual Statement</option>
-            </select>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block font-medium">Statement Year</label>
+              <select
+                value={reportYear === "all" ? "2026" : reportYear}
+                onChange={(e) => setReportYear(e.target.value)}
+                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-2 text-xs"
+              >
+                <option value="2026">2026 Annual Statement</option>
+                <option value="2025">2025 Annual Statement</option>
+                <option value="2024">2024 Annual Statement</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block font-medium">Delivery Channel</label>
+              <select
+                value={bulkChannel}
+                onChange={(e) => setBulkChannel(e.target.value as "email" | "sms" | "both")}
+                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-2 text-xs"
+              >
+                <option value="both">Email + SMS (Recommended)</option>
+                <option value="email">Email Only</option>
+                <option value="sms">SMS Only</option>
+              </select>
+            </div>
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <button
@@ -1152,10 +1287,106 @@ export default function TenantsPage() {
               className="inline-flex items-center gap-1.5 rounded-lg bg-[#064E3B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#056B4B] disabled:opacity-50"
             >
               <Send className="h-3.5 w-3.5" />
-              {bulkSending ? "Sending Reports..." : "Confirm & Email All Tenants"}
+              {bulkSending ? "Sending Reports..." : `Confirm & Send (${bulkChannel.toUpperCase()})`}
             </button>
           </div>
         </div>
+      </Modal>
+
+      {/* Direct Tenant SMS Modal */}
+      <Modal open={smsModalOpen} onClose={() => setSmsModalOpen(false)} title={`Send SMS to ${smsForm.recipientName || "Tenant"}`}>
+        <form onSubmit={handleSendDirectSms} className="space-y-3.5 text-xs">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block font-medium">Tenant Name</label>
+              <input
+                value={smsForm.recipientName}
+                onChange={(e) => setSmsForm({ ...smsForm, recipientName: e.target.value })}
+                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-2"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block font-medium">Mobile Phone Number *</label>
+              <input
+                required
+                value={smsForm.phone}
+                onChange={(e) => setSmsForm({ ...smsForm, phone: e.target.value })}
+                placeholder="+1 301 555 0199"
+                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-2"
+              />
+            </div>
+          </div>
+          <div>
+            <div className="mb-1 flex items-center justify-between">
+              <label className="font-medium">SMS Message *</label>
+              <span className="text-[10px] text-[var(--ink-muted)]">{smsForm.message.length} chars</span>
+            </div>
+            <textarea
+              required
+              rows={4}
+              value={smsForm.message}
+              onChange={(e) => setSmsForm({ ...smsForm, message: e.target.value })}
+              placeholder="Write your SMS text message..."
+              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-2"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setSmsModalOpen(false)}
+              className="rounded-lg border border-[var(--border-subtle)] px-4 py-2 font-medium"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={sendingSms}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-700 px-4 py-2 font-semibold text-white hover:bg-sky-800 disabled:opacity-50"
+            >
+              <Smartphone className="h-3.5 w-3.5" /> {sendingSms ? "Sending SMS..." : "Send SMS"}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Bulk SMS to All Active Tenants Modal */}
+      <Modal open={bulkSmsOpen} onClose={() => setBulkSmsOpen(false)} title="Send Bulk SMS to Active Tenants">
+        <form onSubmit={handleSendBulkSms} className="space-y-3.5 text-xs">
+          <p className="text-[var(--ink-secondary)]">
+            Send a direct SMS announcement or rent reminder to all{" "}
+            <strong>{tenants.filter((t) => t.status === "ACTIVE" && t.phone?.trim()).length} active tenants</strong> with a phone number on file.
+          </p>
+          <div>
+            <div className="mb-1 flex items-center justify-between">
+              <label className="font-medium">SMS Message *</label>
+              <span className="text-[10px] text-[var(--ink-muted)]">{bulkSmsText.length} chars</span>
+            </div>
+            <textarea
+              required
+              rows={4}
+              value={bulkSmsText}
+              onChange={(e) => setBulkSmsText(e.target.value)}
+              placeholder="e.g., Reminder from Dr. Joe Property Management: Rent is due on the 1st. Thank you!"
+              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-2"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setBulkSmsOpen(false)}
+              className="rounded-lg border border-[var(--border-subtle)] px-4 py-2 font-medium"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={sendingSms || tenants.filter((t) => t.status === "ACTIVE" && t.phone?.trim()).length === 0}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-700 px-4 py-2 font-semibold text-white hover:bg-sky-800 disabled:opacity-50"
+            >
+              <Smartphone className="h-3.5 w-3.5" /> {sendingSms ? "Sending Bulk SMS..." : "Send Bulk SMS"}
+            </button>
+          </div>
+        </form>
       </Modal>
     </div>
   );

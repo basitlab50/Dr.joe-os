@@ -15,6 +15,7 @@ import {
   Copy,
   UserPlus,
   FileSpreadsheet,
+  Smartphone,
 } from "lucide-react";
 import { PageHeader, StatCard, StatusBadge, Modal } from "@/components/ui/Primitives";
 import { formatDate } from "@/lib/format";
@@ -50,11 +51,20 @@ interface OutboundItem {
   sentAt: string;
 }
 
+interface TenantPhoneItem {
+  id: string;
+  fullName: string;
+  phone: string | null;
+  email: string | null;
+}
+
 interface CampaignsData {
   contacts: ContactItem[];
   campaigns: CampaignItem[];
   outbound: OutboundItem[];
+  tenantsWithPhone?: TenantPhoneItem[];
   termii?: { configured: boolean; missingVars: string[] };
+  sms?: { configured: boolean; provider: string; senderId: string; missingVars: string[] };
 }
 
 interface ParsedContactRow {
@@ -165,6 +175,16 @@ export default function CampaignsPage() {
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [addContactOpen, setAddContactOpen] = useState(false);
   const [directModalOpen, setDirectModalOpen] = useState(false);
+  const [smsModalOpen, setSmsModalOpen] = useState(false);
+  const [smsSending, setSmsSending] = useState(false);
+  const [smsMode, setSmsMode] = useState<"single" | "tenants" | "bulk_numbers">("single");
+  const [smsForm, setSmsForm] = useState({
+    recipientName: "",
+    phone: "",
+    bulkNumbers: "",
+    selectedTenantIds: [] as string[],
+    message: "",
+  });
   const [selectedCampaign, setSelectedCampaign] = useState<CampaignItem | null>(null);
   const [selectedLetter, setSelectedLetter] = useState<OutboundItem | null>(null);
   const [selectedContact, setSelectedContact] = useState<ContactItem | null>(null);
@@ -436,11 +456,81 @@ export default function CampaignsPage() {
     setDirectModalOpen(true);
   };
 
+  const openSmsModal = (name = "", phone = "", mode: "single" | "tenants" | "bulk_numbers" = "single") => {
+    setSelectedContact(null);
+    setSelectedLetter(null);
+    setSmsMode(mode);
+    setSmsForm({
+      recipientName: name,
+      phone,
+      bulkNumbers: "",
+      selectedTenantIds: (data?.tenantsWithPhone || []).map((t) => t.id),
+      message: "",
+    });
+    setSmsModalOpen(true);
+  };
+
+  const handleSendSms = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!smsForm.message.trim()) return;
+
+    let recipients: Array<{ name: string; phone: string }> = [];
+    let category = "SMS_MESSAGE";
+
+    if (smsMode === "single") {
+      if (!smsForm.phone.trim()) return;
+      recipients = [{ name: smsForm.recipientName.trim() || "Contact", phone: smsForm.phone.trim() }];
+    } else if (smsMode === "tenants") {
+      category = "SMS_CAMPAIGN";
+      const pool = data?.tenantsWithPhone || [];
+      recipients = pool
+        .filter((t) => smsForm.selectedTenantIds.includes(t.id) && t.phone)
+        .map((t) => ({ name: t.fullName, phone: t.phone! }));
+    } else {
+      category = "SMS_CAMPAIGN";
+      const lines = smsForm.bulkNumbers
+        .split(/[\n,;]+/)
+        .map((s) => s.trim())
+        .filter((s) => s.replace(/\D/g, "").length >= 7);
+      recipients = lines.map((p, idx) => ({ name: `SMS Contact #${idx + 1}`, phone: p }));
+    }
+
+    if (recipients.length === 0) return;
+
+    setSmsSending(true);
+    try {
+      const res = await fetch("/api/sms", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          recipients,
+          message: smsForm.message.trim(),
+          category,
+        }),
+      });
+      const json = await res.json();
+      if (res.ok) {
+        setSmsModalOpen(false);
+        setTab("letters");
+        await load();
+        showBanner(
+          `SMS sent to ${json.sentCount}/${json.total} recipient(s) via ${
+            json.provider === "local_log" ? "SMS Log (API Ready)" : String(json.provider).toUpperCase()
+          }.`
+        );
+      } else {
+        showBanner(json.error || "Could not send SMS.");
+      }
+    } finally {
+      setSmsSending(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Email Marketing & Outbound Letters"
-        subtitle="Upload CSV contact lists, manage all company emails, and send direct or bulk email campaigns."
+        title="Email & SMS Marketing, Outbound Letters"
+        subtitle="Upload CSV contact lists, manage company contacts, and send direct or bulk Email & SMS campaigns."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -464,6 +554,13 @@ export default function CampaignsPage() {
             </button>
             <button
               type="button"
+              onClick={() => openSmsModal("", "", "single")}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-sky-300 bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-900 hover:bg-sky-100"
+            >
+              <Smartphone className="h-3.5 w-3.5" /> Send / Bulk SMS
+            </button>
+            <button
+              type="button"
               onClick={() => openDirectEmailTo("", "")}
               className="inline-flex items-center gap-1.5 rounded-lg border border-[#064E3B]/30 bg-emerald-50 px-3 py-2 text-xs font-medium text-[#064E3B] hover:bg-emerald-100"
             >
@@ -483,20 +580,40 @@ export default function CampaignsPage() {
         }
       />
 
-      {data?.termii && (
-        <div
-          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-xs ${
-            data.termii.configured
-              ? "border-emerald-200 bg-emerald-50 text-emerald-950"
-              : "border-amber-200 bg-amber-50 text-amber-950"
-          }`}
-        >
-          <span className="font-medium">
-            {data.termii.configured
-              ? "Termii Email Delivery: CONNECTED — Bulk campaigns, direct emails, and tenant yearly reports send live via Termii."
-              : `Termii Email Delivery: Ready for keys — add ${data.termii.missingVars.join(", ")} in Vercel / .env to send live emails via Termii.`}
-          </span>
-          <StatusBadge status={data.termii.configured ? "CONNECTED" : "PENDING"} />
+      {(data?.termii || data?.sms) && (
+        <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
+          {data?.termii && (
+            <div
+              className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-xs ${
+                data.termii.configured
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-950"
+                  : "border-amber-200 bg-amber-50 text-amber-950"
+              }`}
+            >
+              <span className="font-medium">
+                {data.termii.configured
+                  ? "Termii Email Delivery: CONNECTED — Live emails active."
+                  : `Email API Ready — add ${data.termii.missingVars.join(", ")} for live Termii email.`}
+              </span>
+              <StatusBadge status={data.termii.configured ? "CONNECTED" : "PENDING"} />
+            </div>
+          )}
+          {data?.sms && (
+            <div
+              className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-xs ${
+                data.sms.configured
+                  ? "border-sky-200 bg-sky-50 text-sky-950"
+                  : "border-amber-200 bg-amber-50 text-amber-950"
+              }`}
+            >
+              <span className="font-medium">
+                {data.sms.configured
+                  ? `SMS Gateway (${data.sms.provider.toUpperCase()}): CONNECTED — Sender "${data.sms.senderId}".`
+                  : "SMS API Ready — connect Termii SMS, Twilio, or Custom Webhook in Vercel / .env."}
+              </span>
+              <StatusBadge status={data.sms.configured ? "CONNECTED" : "API READY"} />
+            </div>
+          )}
         </div>
       )}
 
@@ -941,6 +1058,13 @@ export default function CampaignsPage() {
               </button>
               <button
                 type="button"
+                onClick={() => openSmsModal(selectedContact.fullName, "", "single")}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-sky-700 px-4 py-2 text-xs font-medium text-white hover:bg-sky-800"
+              >
+                <Smartphone className="h-3.5 w-3.5" /> Send SMS
+              </button>
+              <button
+                type="button"
                 onClick={() => openDirectEmailTo(selectedContact.fullName, selectedContact.email)}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[#064E3B] px-4 py-2 text-xs font-medium text-white hover:bg-[#056B4B]"
               >
@@ -1257,6 +1381,168 @@ export default function CampaignsPage() {
               className="inline-flex items-center gap-1.5 rounded-lg bg-[#064E3B] px-4 py-2 text-xs font-medium text-white hover:bg-[#056B4B]"
             >
               <Mail className="h-3.5 w-3.5" /> Launch Bulk Campaign
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Direct & Bulk SMS Modal */}
+      <Modal
+        open={smsModalOpen}
+        onClose={() => setSmsModalOpen(false)}
+        title="Send SMS / Bulk SMS Broadcast"
+        size="lg"
+      >
+        <form onSubmit={handleSendSms} className="space-y-4 text-xs">
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                { id: "single", label: "Single Contact SMS" },
+                {
+                  id: "tenants",
+                  label: `Active Tenants (${data?.tenantsWithPhone?.length || 0})`,
+                },
+                { id: "bulk_numbers", label: "Paste Bulk Phone Numbers" },
+              ] as const
+            ).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setSmsMode(m.id)}
+                className={`rounded-lg px-3 py-1.5 font-semibold transition ${
+                  smsMode === m.id
+                    ? "bg-sky-700 text-white"
+                    : "border border-[var(--border-subtle)] bg-[var(--linen-soft)] text-[var(--ink-secondary)]"
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+
+          {smsMode === "single" && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block font-medium">Recipient Name</label>
+                <input
+                  value={smsForm.recipientName}
+                  onChange={(e) => setSmsForm({ ...smsForm, recipientName: e.target.value })}
+                  placeholder="e.g. Marcus Vance"
+                  className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-medium">Mobile Phone Number *</label>
+                <input
+                  required
+                  value={smsForm.phone}
+                  onChange={(e) => setSmsForm({ ...smsForm, phone: e.target.value })}
+                  placeholder="+1 301 555 0199"
+                  className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-2"
+                />
+              </div>
+            </div>
+          )}
+
+          {smsMode === "tenants" && (
+            <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--linen-soft)] p-3">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-[var(--ink-primary)]">
+                  Select Tenants ({smsForm.selectedTenantIds.length} selected)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const allIds = (data?.tenantsWithPhone || []).map((t) => t.id);
+                    setSmsForm((prev) => ({
+                      ...prev,
+                      selectedTenantIds: prev.selectedTenantIds.length === allIds.length ? [] : allIds,
+                    }));
+                  }}
+                  className="text-[11px] font-semibold text-sky-700 hover:underline"
+                >
+                  {smsForm.selectedTenantIds.length === (data?.tenantsWithPhone?.length || 0)
+                    ? "Deselect All"
+                    : "Select All"}
+                </button>
+              </div>
+              <div className="max-h-40 space-y-1 overflow-y-auto">
+                {(data?.tenantsWithPhone || []).length === 0 ? (
+                  <p className="text-[var(--ink-muted)]">No active tenants with phone numbers on file yet.</p>
+                ) : (
+                  (data?.tenantsWithPhone || []).map((t) => (
+                    <label
+                      key={t.id}
+                      className="flex cursor-pointer items-center justify-between rounded-lg bg-white px-2.5 py-1.5"
+                    >
+                      <span className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={smsForm.selectedTenantIds.includes(t.id)}
+                          onChange={() =>
+                            setSmsForm((prev) => ({
+                              ...prev,
+                              selectedTenantIds: prev.selectedTenantIds.includes(t.id)
+                                ? prev.selectedTenantIds.filter((id) => id !== t.id)
+                                : [...prev.selectedTenantIds, t.id],
+                            }))
+                          }
+                          className="accent-sky-700"
+                        />
+                        <span className="font-medium">{t.fullName}</span>
+                      </span>
+                      <span className="font-mono text-[11px] text-[var(--ink-muted)]">{t.phone}</span>
+                    </label>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+
+          {smsMode === "bulk_numbers" && (
+            <div>
+              <label className="mb-1 block font-medium">Phone Numbers (one per line or comma-separated) *</label>
+              <textarea
+                required
+                rows={3}
+                value={smsForm.bulkNumbers}
+                onChange={(e) => setSmsForm({ ...smsForm, bulkNumbers: e.target.value })}
+                placeholder={"+1 301 555 0101\n+1 240 555 0199\n+234 801 234 5678"}
+                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-2 font-mono text-[11px]"
+              />
+            </div>
+          )}
+
+          <div>
+            <div className="mb-1 flex items-center justify-between">
+              <label className="font-medium">SMS Message *</label>
+              <span className="text-[10px] text-[var(--ink-muted)]">{smsForm.message.length} chars</span>
+            </div>
+            <textarea
+              required
+              rows={4}
+              value={smsForm.message}
+              onChange={(e) => setSmsForm({ ...smsForm, message: e.target.value })}
+              placeholder="Write your SMS text message..."
+              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-2"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setSmsModalOpen(false)}
+              className="rounded-lg border border-[var(--border-subtle)] px-4 py-2 font-medium"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={smsSending}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-700 px-4 py-2 font-semibold text-white hover:bg-sky-800 disabled:opacity-50"
+            >
+              <Smartphone className="h-3.5 w-3.5" />
+              {smsSending ? "Sending SMS..." : "Send SMS"}
             </button>
           </div>
         </form>

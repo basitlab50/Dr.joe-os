@@ -12,6 +12,7 @@ import {
   Home,
   Building2,
   Trash2,
+  Smartphone,
 } from "lucide-react";
 import { PageHeader, Modal, EmptyState } from "@/components/ui/Primitives";
 
@@ -39,6 +40,7 @@ interface OptionItem {
   id: string;
   fullName?: string;
   jobTitle?: string | null;
+  phone?: string | null;
   name?: string;
 }
 
@@ -68,6 +70,8 @@ export default function MessagesPage() {
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
   const [replyText, setReplyText] = useState("");
+  const [replySendSms, setReplySendSms] = useState(false);
+  const [replySmsPhone, setReplySmsPhone] = useState("");
   const [sending, setSending] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [newForm, setNewForm] = useState({
@@ -76,6 +80,8 @@ export default function MessagesPage() {
     participantNames: "",
     linkedProperty: "",
     body: "",
+    sendViaSms: false,
+    smsPhone: "",
   });
 
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -109,6 +115,17 @@ export default function MessagesPage() {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [activeThread?.id, activeThread?.messages.length]);
 
+  useEffect(() => {
+    if (!activeThread) {
+      setReplySmsPhone("");
+      return;
+    }
+    const hay = `${activeThread.title} ${activeThread.participantNames}`.toLowerCase();
+    const matchedTenant = tenants.find((t) => t.fullName && hay.includes(t.fullName.toLowerCase()));
+    const matchedStaff = staff.find((s) => s.fullName && hay.includes(s.fullName.toLowerCase()));
+    setReplySmsPhone(matchedTenant?.phone || matchedStaff?.phone || "");
+  }, [activeThread, tenants, staff]);
+
   const selectThread = async (t: ThreadItem) => {
     setSelectedId(t.id);
     if (t.unreadCount > 0) {
@@ -131,6 +148,8 @@ export default function MessagesPage() {
       body: JSON.stringify({
         threadId: activeThread.id,
         body: replyText.trim(),
+        sendViaSms: replySendSms,
+        smsPhone: replySendSms ? replySmsPhone.trim() : null,
       }),
     });
     setSending(false);
@@ -152,6 +171,8 @@ export default function MessagesPage() {
         participantNames: newForm.participantNames || newForm.title,
         linkedProperty: newForm.linkedProperty || null,
         body: newForm.body.trim(),
+        sendViaSms: newForm.sendViaSms,
+        smsPhone: newForm.sendViaSms ? newForm.smsPhone.trim() : null,
       }),
     });
     if (res.ok) {
@@ -163,6 +184,8 @@ export default function MessagesPage() {
         participantNames: "",
         linkedProperty: "",
         body: "",
+        sendViaSms: false,
+        smsPhone: "",
       });
       await load();
       if (d.thread?.id) setSelectedId(d.thread.id);
@@ -353,21 +376,43 @@ export default function MessagesPage() {
               {/* Reply Bar */}
               <form
                 onSubmit={handleSendReply}
-                className="flex items-center gap-2 border-t border-[var(--border-subtle)] bg-[var(--surface)] p-3.5"
+                className="space-y-2 border-t border-[var(--border-subtle)] bg-[var(--surface)] p-3.5"
               >
-                <input
-                  value={replyText}
-                  onChange={(e) => setReplyText(e.target.value)}
-                  placeholder={`Message ${activeThread.title}...`}
-                  className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3.5 py-2.5 text-xs focus:border-[#064E3B] focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={sending || !replyText.trim()}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#064E3B] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#056B4B] disabled:opacity-50"
-                >
-                  <Send className="h-3.5 w-3.5" /> Send
-                </button>
+                <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-sky-900">
+                    <input
+                      type="checkbox"
+                      checked={replySendSms}
+                      onChange={(e) => setReplySendSms(e.target.checked)}
+                      className="accent-sky-700"
+                    />
+                    <Smartphone className="h-3.5 w-3.5 text-sky-700" />
+                    Also deliver via SMS API
+                  </label>
+                  {replySendSms && (
+                    <input
+                      value={replySmsPhone}
+                      onChange={(e) => setReplySmsPhone(e.target.value)}
+                      placeholder="Recipient phone (e.g. +1 301 555 0199)"
+                      className="w-56 rounded-lg border border-sky-200 bg-sky-50/70 px-2.5 py-1 text-[11px] focus:border-sky-600 focus:outline-none"
+                    />
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    value={replyText}
+                    onChange={(e) => setReplyText(e.target.value)}
+                    placeholder={`Message ${activeThread.title}...`}
+                    className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3.5 py-2.5 text-xs focus:border-[#064E3B] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={sending || !replyText.trim() || (replySendSms && !replySmsPhone.trim())}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#064E3B] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#056B4B] disabled:opacity-50"
+                  >
+                    <Send className="h-3.5 w-3.5" /> {replySendSms ? "Send + SMS" : "Send"}
+                  </button>
+                </div>
               </form>
             </>
           )}
@@ -403,6 +448,7 @@ export default function MessagesPage() {
                       ...newForm,
                       title: `${chosen.fullName}${chosen.jobTitle ? ` — ${chosen.jobTitle}` : ""}`,
                       participantNames: `Dr. Joe Asamoah, ${chosen.fullName}`,
+                      smsPhone: chosen.phone || newForm.smsPhone,
                     });
                   }
                 }}
@@ -430,6 +476,7 @@ export default function MessagesPage() {
                       ...newForm,
                       title: `${chosen.fullName} (Tenant)`,
                       participantNames: `Dr. Joe Asamoah, ${chosen.fullName}`,
+                      smsPhone: chosen.phone || newForm.smsPhone,
                     });
                   }
                 }}
@@ -487,6 +534,28 @@ export default function MessagesPage() {
               placeholder="Write your message..."
               className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-2"
             />
+          </div>
+
+          <div className="space-y-2 rounded-xl border border-sky-200 bg-sky-50/70 p-3 text-xs">
+            <label className="flex cursor-pointer items-center gap-2 font-semibold text-sky-950">
+              <input
+                type="checkbox"
+                checked={newForm.sendViaSms}
+                onChange={(e) => setNewForm({ ...newForm, sendViaSms: e.target.checked })}
+                className="accent-sky-700"
+              />
+              <Smartphone className="h-3.5 w-3.5 text-sky-700" />
+              Also deliver this message via SMS API
+            </label>
+            {newForm.sendViaSms && (
+              <input
+                required
+                value={newForm.smsPhone}
+                onChange={(e) => setNewForm({ ...newForm, smsPhone: e.target.value })}
+                placeholder="Recipient mobile phone (e.g. +1 301 555 0199)"
+                className="w-full rounded-lg border border-sky-200 bg-white px-3 py-2 text-xs"
+              />
+            )}
           </div>
 
           <div className="flex justify-end gap-2 pt-2">

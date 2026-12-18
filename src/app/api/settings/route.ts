@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth";
 import { recordAuditLog } from "@/lib/audit";
 import { getTermiiConfig } from "@/lib/termii";
+import { getSmsConfig } from "@/lib/sms";
 
 const updateOrgSchema = z.object({
   name: z.string().min(2).optional(),
@@ -84,6 +85,15 @@ export async function GET() {
       detail: getTermiiConfig().configured
         ? `Live Termii email delivery active (${getTermiiConfig().baseUrl}).`
         : `Set ${getTermiiConfig().missingVars.join(", ")} in environment variables for live Termii email sending.`,
+    },
+    {
+      name: "SMS Messaging Gateway (Termii SMS / Twilio / Custom API)",
+      phase: "Phase 5",
+      configured: getSmsConfig().configured,
+      status: getSmsConfig().configured ? `Connected (${getSmsConfig().provider.toUpperCase()})` : "API Ready",
+      detail: getSmsConfig().configured
+        ? `Live SMS delivery active via ${getSmsConfig().provider.toUpperCase()} (Sender: ${getSmsConfig().senderId}).`
+        : "Set TERMII_API_KEY + TERMII_SENDER_ID, or TWILIO_ACCOUNT_SID + TWILIO_AUTH_TOKEN + TWILIO_FROM_NUMBER, or SMS_WEBHOOK_URL in Vercel / .env.",
     },
   ];
 
