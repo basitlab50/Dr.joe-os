@@ -16,6 +16,8 @@ import {
   MessageCircle,
   CheckCircle2,
   Printer,
+  Pencil,
+  AlertCircle,
 } from "lucide-react";
 import { PageHeader, StatCard, StatusBadge, Modal, EmptyState } from "@/components/ui/Primitives";
 import { formatCurrency, formatDate } from "@/lib/format";
@@ -93,6 +95,25 @@ export default function TenantsPage() {
   const [bulkReportOpen, setBulkReportOpen] = useState(false);
   const [bulkSending, setBulkSending] = useState(false);
   const [bulkDoneMsg, setBulkDoneMsg] = useState<string | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editForm, setEditForm] = useState({
+    fullName: "",
+    email: "",
+    phone: "",
+    currentAddress: "",
+    emergencyContactName: "",
+    emergencyContactPhone: "",
+    status: "ACTIVE",
+    notes: "",
+  });
+  const [lateFeeOpen, setLateFeeOpen] = useState(false);
+  const [savingLateFee, setSavingLateFee] = useState(false);
+  const [lateFeeForm, setLateFeeForm] = useState({
+    amount: "75",
+    dueDate: new Date().toISOString().slice(0, 10),
+    description: "Late Rent Fee",
+  });
   const [error, setError] = useState<string | null>(null);
 
   const [form, setForm] = useState({
@@ -211,6 +232,90 @@ export default function TenantsPage() {
       ? `https://wa.me/${digits.length === 10 ? `1${digits}` : digits}?text=${encodeURIComponent(msg)}`
       : `https://wa.me/?text=${encodeURIComponent(msg)}`;
     window.open(url, "_blank", "noopener,noreferrer");
+  };
+
+  const openEditTenant = (t: TenantItem) => {
+    setEditForm({
+      fullName: t.fullName || "",
+      email: t.email || "",
+      phone: t.phone || "",
+      currentAddress: t.currentAddress || "",
+      emergencyContactName: t.emergencyContactName || "",
+      emergencyContactPhone: t.emergencyContactPhone || "",
+      status: t.status || "ACTIVE",
+      notes: t.notes || "",
+    });
+    setEditOpen(true);
+  };
+
+  const handleSaveTenantEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedTenant) return;
+    setSavingEdit(true);
+    try {
+      const res = await fetch(`/api/tenants/${selectedTenant.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(editForm),
+      });
+      if (res.ok) {
+        const d = await res.json();
+        setSelectedTenant((prev) => (prev ? { ...prev, ...d.tenant } : null));
+        setEditOpen(false);
+        setSharingMsg(`Updated profile for ${editForm.fullName}.`);
+        await load();
+      }
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleAddLateFee = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedTenant) return;
+    setSavingLateFee(true);
+    try {
+      const lease = selectedTenant.leases[0];
+      const res = await fetch("/api/finance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tenantId: selectedTenant.id,
+          propertyId: lease?.property?.id || null,
+          unitId: lease?.unit?.id || null,
+          leaseId: lease?.id || null,
+          type: "TENANT_CONTRIBUTION",
+          category: "Late Fee",
+          description: `${lateFeeForm.description} — ${selectedTenant.fullName}`,
+          expectedAmount: Number(lateFeeForm.amount || 0),
+          paidAmount: 0,
+          dueDate: lateFeeForm.dueDate,
+          status: "OVERDUE",
+        }),
+      });
+      if (res.ok) {
+        setLateFeeOpen(false);
+        setSharingMsg(`Added ${formatCurrency(Number(lateFeeForm.amount || 0))} late fee to ${selectedTenant.fullName}'s ledger.`);
+        await load();
+        const refreshed = await fetch(`/api/tenants/${selectedTenant.id}`);
+        if (refreshed.ok) {
+          const d = await refreshed.json();
+          if (d.tenant) {
+            setSelectedTenant((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    transactions: d.tenant.transactions,
+                    outstandingBalance: prev.outstandingBalance + Number(lateFeeForm.amount || 0),
+                  }
+                : null
+            );
+          }
+        }
+      }
+    } finally {
+      setSavingLateFee(false);
+    }
   };
 
   const sendBulkYearlyReports = async () => {
@@ -732,6 +837,20 @@ export default function TenantsPage() {
                 <div className="flex flex-wrap items-center gap-2 border-t border-emerald-200 pt-2.5">
                   <button
                     type="button"
+                    onClick={() => openEditTenant(selectedTenant)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#064E3B] hover:bg-emerald-100"
+                  >
+                    <Pencil className="h-3.5 w-3.5" /> Edit Tenant Info
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLateFeeOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+                  >
+                    <AlertCircle className="h-3.5 w-3.5" /> + Add Late Fee
+                  </button>
+                  <button
+                    type="button"
                     disabled={sendingReport || !selectedTenant.email}
                     onClick={() => emailTenantReport(selectedTenant, "yearly")}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
@@ -846,6 +965,153 @@ export default function TenantsPage() {
             </div>
           );
         })()}
+      </Modal>
+
+      {/* Edit Tenant Profile Modal */}
+      <Modal open={editOpen} onClose={() => setEditOpen(false)} title="Edit Tenant Profile">
+        <form onSubmit={handleSaveTenantEdit} className="space-y-3.5 text-sm">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium">Full Name *</label>
+              <input
+                required
+                value={editForm.fullName}
+                onChange={(e) => setEditForm({ ...editForm, fullName: e.target.value })}
+                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium">Status</label>
+              <select
+                value={editForm.status}
+                onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}
+                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-2 text-xs"
+              >
+                <option value="ACTIVE">Active</option>
+                <option value="PROSPECT">Prospect</option>
+                <option value="PAST">Past Tenant</option>
+                <option value="EVICTION">Eviction</option>
+              </select>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium">Email</label>
+              <input
+                type="email"
+                value={editForm.email}
+                onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
+                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium">Phone / WhatsApp</label>
+              <input
+                value={editForm.phone}
+                onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
+                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-2 text-xs"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium">Emergency Contact Name</label>
+              <input
+                value={editForm.emergencyContactName}
+                onChange={(e) => setEditForm({ ...editForm, emergencyContactName: e.target.value })}
+                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium">Emergency Contact Phone</label>
+              <input
+                value={editForm.emergencyContactPhone}
+                onChange={(e) => setEditForm({ ...editForm, emergencyContactPhone: e.target.value })}
+                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-2 text-xs"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium">Notes</label>
+            <textarea
+              rows={2}
+              value={editForm.notes}
+              onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })}
+              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-2 text-xs"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setEditOpen(false)}
+              className="rounded-lg border border-[var(--border-subtle)] px-4 py-2 text-xs font-medium"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={savingEdit}
+              className="rounded-lg bg-[#064E3B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#056B4B] disabled:opacity-50"
+            >
+              {savingEdit ? "Saving..." : "Save Tenant Changes"}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Add Late Fee Modal */}
+      <Modal open={lateFeeOpen} onClose={() => setLateFeeOpen(false)} title="Record Late Fee on Tenant Ledger">
+        <form onSubmit={handleAddLateFee} className="space-y-3.5 text-sm">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-xs font-medium">Late Fee Amount ($) *</label>
+              <input
+                required
+                type="number"
+                step="0.01"
+                min="1"
+                value={lateFeeForm.amount}
+                onChange={(e) => setLateFeeForm({ ...lateFeeForm, amount: e.target.value })}
+                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium">Effective Date *</label>
+              <input
+                required
+                type="date"
+                value={lateFeeForm.dueDate}
+                onChange={(e) => setLateFeeForm({ ...lateFeeForm, dueDate: e.target.value })}
+                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-2 text-xs"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium">Description *</label>
+            <input
+              required
+              value={lateFeeForm.description}
+              onChange={(e) => setLateFeeForm({ ...lateFeeForm, description: e.target.value })}
+              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-2 text-xs"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setLateFeeOpen(false)}
+              className="rounded-lg border border-[var(--border-subtle)] px-4 py-2 text-xs font-medium"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={savingLateFee}
+              className="rounded-lg bg-amber-600 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+            >
+              {savingLateFee ? "Recording..." : "Add Late Fee"}
+            </button>
+          </div>
+        </form>
       </Modal>
 
       {/* Bulk Yearly Tenant Reports Confirmation Modal */}

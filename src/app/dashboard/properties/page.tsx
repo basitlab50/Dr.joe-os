@@ -324,10 +324,10 @@ export default function PropertiesPage() {
                 onChange={(e) => setForm({ ...form, propertyType: e.target.value })}
                 className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-2"
               >
-                <option value="SINGLE_FAMILY">Single Family</option>
-                <option value="DUPLEX">Duplex</option>
-                <option value="MULTI_FAMILY">Multi-Family</option>
-                <option value="APARTMENT">Apartment</option>
+                <option value="SINGLE_FAMILY">Single Family (1-Unit)</option>
+                <option value="DUPLEX">Two-Unit (Duplex)</option>
+                <option value="MULTI_FAMILY">Multi-Family (3+ Units)</option>
+                <option value="APARTMENT">Apartment Building</option>
                 <option value="TOWNHOUSE">Townhouse</option>
                 <option value="COMMERCIAL">Commercial</option>
                 <option value="MIXED_USE">Mixed Use</option>

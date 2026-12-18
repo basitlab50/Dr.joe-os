@@ -115,6 +115,114 @@ export async function POST(request: NextRequest) {
   const { user } = auth;
 
   const body = await request.json();
+
+  // 1-Click Monthly Tenant Rent Ledger Generator (auto-splits Section 8 HAP vs Tenant Portion!)
+  if (body.kind === "generate_monthly_ledger") {
+    const monthStr = String(body.month || new Date().toISOString().slice(0, 7)); // YYYY-MM
+    const [yr, mo] = monthStr.split("-").map(Number);
+    const dueDate = new Date(yr || new Date().getFullYear(), (mo || new Date().getMonth() + 1) - 1, 1);
+    const monthLabel = dueDate.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+    const monthStart = new Date(dueDate.getFullYear(), dueDate.getMonth(), 1);
+    const monthEnd = new Date(dueDate.getFullYear(), dueDate.getMonth() + 1, 0, 23, 59, 59);
+
+    const activeLeases = await prisma.lease.findMany({
+      where: { organizationId: user.organizationId, status: { in: ["ACTIVE", "EXPIRING"] } },
+      include: {
+        tenant: { select: { id: true, fullName: true } },
+        property: { select: { id: true, name: true } },
+        unit: { select: { id: true, unitNumber: true } },
+        section8Records: { where: { status: "ACTIVE" }, take: 1 },
+      },
+    });
+
+    const existingForMonth = await prisma.financialTransaction.findMany({
+      where: {
+        organizationId: user.organizationId,
+        dueDate: { gte: monthStart, lte: monthEnd },
+        type: { in: ["RENT_PAYMENT", "SECTION8_HAP", "TENANT_CONTRIBUTION"] },
+      },
+      select: { leaseId: true, type: true },
+    });
+    const existingKeys = new Set(existingForMonth.map((e) => `${e.leaseId}:${e.type}`));
+
+    let createdCount = 0;
+    for (const lease of activeLeases) {
+      const s8 = lease.section8Records[0];
+      if (lease.isSection8 && s8) {
+        if (Number(s8.hapAmount) > 0 && !existingKeys.has(`${lease.id}:SECTION8_HAP`)) {
+          await prisma.financialTransaction.create({
+            data: {
+              organizationId: user.organizationId,
+              propertyId: lease.propertyId,
+              unitId: lease.unitId,
+              tenantId: lease.tenantId,
+              leaseId: lease.id,
+              type: "SECTION8_HAP",
+              category: "Section 8 HAP",
+              description: `${monthLabel} Section 8 HAP — ${lease.tenant.fullName} (${lease.property.name} #${lease.unit.unitNumber})`,
+              expectedAmount: Number(s8.hapAmount),
+              paidAmount: 0,
+              dueDate,
+              status: "PENDING",
+              recordedById: user.id,
+            },
+          });
+          createdCount += 1;
+        }
+        if (Number(s8.tenantPortion) > 0 && !existingKeys.has(`${lease.id}:TENANT_CONTRIBUTION`)) {
+          await prisma.financialTransaction.create({
+            data: {
+              organizationId: user.organizationId,
+              propertyId: lease.propertyId,
+              unitId: lease.unitId,
+              tenantId: lease.tenantId,
+              leaseId: lease.id,
+              type: "TENANT_CONTRIBUTION",
+              category: "Tenant Rent Portion",
+              description: `${monthLabel} Tenant Portion — ${lease.tenant.fullName} (${lease.property.name} #${lease.unit.unitNumber})`,
+              expectedAmount: Number(s8.tenantPortion),
+              paidAmount: 0,
+              dueDate,
+              status: "PENDING",
+              recordedById: user.id,
+            },
+          });
+          createdCount += 1;
+        }
+      } else if (!existingKeys.has(`${lease.id}:RENT_PAYMENT`)) {
+        await prisma.financialTransaction.create({
+          data: {
+            organizationId: user.organizationId,
+            propertyId: lease.propertyId,
+            unitId: lease.unitId,
+            tenantId: lease.tenantId,
+            leaseId: lease.id,
+            type: "RENT_PAYMENT",
+            category: "Monthly Rent",
+            description: `${monthLabel} Rent — ${lease.tenant.fullName} (${lease.property.name} #${lease.unit.unitNumber})`,
+            expectedAmount: Number(lease.monthlyRent),
+            paidAmount: 0,
+            dueDate,
+            status: "PENDING",
+            recordedById: user.id,
+          },
+        });
+        createdCount += 1;
+      }
+    }
+
+    await recordAuditLog({
+      organizationId: user.organizationId,
+      actorUserId: user.id,
+      action: "MONTHLY_LEDGER_GENERATED",
+      entityType: "FinancialTransaction",
+      entityId: user.organizationId,
+      summary: `Generated ${monthLabel} monthly rent ledger (${createdCount} new entries across ${activeLeases.length} active leases)`,
+    });
+
+    return NextResponse.json({ createdCount, monthLabel, activeLeases: activeLeases.length }, { status: 201 });
+  }
+
   const parsed = createTxSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(

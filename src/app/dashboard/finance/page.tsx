@@ -36,6 +36,9 @@ export default function FinancePage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [selectedTx, setSelectedTx] = useState<FinanceData["transactions"][number] | null>(null);
   const [kpiModal, setKpiModal] = useState<"noi" | "income" | "expenses" | "outstanding" | null>(null);
+  const [ledgerMonth, setLedgerMonth] = useState(new Date().toISOString().slice(0, 7));
+  const [generatingLedger, setGeneratingLedger] = useState(false);
+  const [ledgerBanner, setLedgerBanner] = useState<string | null>(null);
   const [form, setForm] = useState({
     propertyId: "",
     type: "RENT_PAYMENT",
@@ -88,35 +91,79 @@ export default function FinancePage() {
     load();
   };
 
+  const generateMonthlyLedger = async () => {
+    setGeneratingLedger(true);
+    setLedgerBanner(null);
+    try {
+      const res = await fetch("/api/finance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "generate_monthly_ledger", month: ledgerMonth }),
+      });
+      if (res.ok) {
+        const d = await res.json();
+        setLedgerBanner(
+          d.createdCount > 0
+            ? `Generated ${d.createdCount} new ${d.monthLabel} ledger entries (automatically splitting Section 8 HAP & Tenant Portions).`
+            : `${d.monthLabel} rent ledger is already up to date across all ${d.activeLeases} active leases.`
+        );
+        load();
+      }
+    } finally {
+      setGeneratingLedger(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Financial Management Center"
-        subtitle="Track rental income, Section 8 HAP disbursements, operating expenses, NOI, and downloadable financial statements."
+        subtitle="Track rental income, Section 8 HAP disbursements, tenant portions, operating expenses, late fees, and NOI."
         actions={
-          <>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="month"
+              value={ledgerMonth}
+              onChange={(e) => setLedgerMonth(e.target.value)}
+              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1.5 text-xs"
+              title="Month for Rent Ledger"
+            />
+            <button
+              type="button"
+              disabled={generatingLedger}
+              onClick={generateMonthlyLedger}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#064E3B]/35 bg-emerald-50 px-3 py-2 text-xs font-semibold text-[#064E3B] hover:bg-emerald-100 disabled:opacity-50"
+            >
+              {generatingLedger ? "Generating..." : "Generate Monthly Ledger"}
+            </button>
             <a
               href="/api/finance/export?format=csv"
               className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-xs font-medium hover:bg-[var(--linen-warm)]"
             >
-              <Download className="h-3.5 w-3.5" /> Export CSV
+              <Download className="h-3.5 w-3.5" /> CSV
             </a>
             <a
               href="/api/finance/export?format=xlsx"
               className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-3 py-2 text-xs font-medium hover:bg-[var(--linen-warm)]"
             >
-              <Download className="h-3.5 w-3.5" /> Export Excel
+              <Download className="h-3.5 w-3.5" /> Excel
             </a>
             <button
               type="button"
               onClick={() => setModalOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-lg bg-[#064E3B] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#056B4B]"
             >
-              <Plus className="h-3.5 w-3.5" /> Record Entry
+              <Plus className="h-3.5 w-3.5" /> Record Income / Expense
             </button>
-          </>
+          </div>
         }
       />
+
+      {ledgerBanner && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-900">
+          {ledgerBanner}
+        </div>
+      )}
 
       {data && (
         <>

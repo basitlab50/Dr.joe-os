@@ -255,3 +255,52 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Failed to save Section 8 record." }, { status: 500 });
   }
 }
+
+const updateRecordSchema = z.object({
+  id: z.string().min(1),
+  voucherNumber: z.string().min(2).optional(),
+  hapAmount: z.coerce.number().min(0).optional(),
+  tenantPortion: z.coerce.number().min(0).optional(),
+  annualRecertificationDate: z.string().optional(),
+  status: z.enum(["ACTIVE", "PENDING", "RECERTIFICATION_DUE", "TERMINATED"]).optional(),
+  notes: z.string().optional().nullable(),
+});
+
+export async function PATCH(request: NextRequest) {
+  const auth = await requireApiAuth("section8:write");
+  if ("error" in auth) return auth.error;
+  const { user } = auth;
+
+  const body = await request.json();
+  const parsed = updateRecordSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({ error: parsed.error.issues[0]?.message || "Invalid update" }, { status: 400 });
+  }
+
+  const { id, annualRecertificationDate, ...rest } = parsed.data;
+  const existing = await prisma.section8Record.findFirst({
+    where: { id, organizationId: user.organizationId },
+  });
+  if (!existing) {
+    return NextResponse.json({ error: "Section 8 record not found." }, { status: 404 });
+  }
+
+  const record = await prisma.section8Record.update({
+    where: { id },
+    data: {
+      ...rest,
+      ...(annualRecertificationDate ? { annualRecertificationDate: new Date(annualRecertificationDate) } : {}),
+    },
+  });
+
+  await recordAuditLog({
+    organizationId: user.organizationId,
+    actorUserId: user.id,
+    action: "SECTION8_RECORD_UPDATED",
+    entityType: "Section8Record",
+    entityId: record.id,
+    summary: `Updated Section 8 voucher ${record.voucherNumber} (HAP $${Number(record.hapAmount)}, Tenant $${Number(record.tenantPortion)})`,
+  });
+
+  return NextResponse.json({ record });
+}

@@ -81,11 +81,47 @@ export default function Section8Page() {
   const [selectedInspection, setSelectedInspection] = useState<Section8Data["inspections"][number] | null>(null);
   const [selectedAuthority, setSelectedAuthority] = useState<Section8Data["authorities"][number] | null>(null);
   const [authForm, setAuthForm] = useState({ name: "", contactName: "", email: "", phone: "" });
+  const [voucherModal, setVoucherModal] = useState(false);
+  const [tenantsList, setTenantsList] = useState<
+    Array<{
+      id: string;
+      fullName: string;
+      leases: Array<{ id: string; monthlyRent: string; property: { name: string }; unit: { unitNumber: string } }>;
+    }>
+  >([]);
+  const [voucherForm, setVoucherForm] = useState({
+    tenantId: "",
+    leaseId: "",
+    housingAuthorityId: "",
+    voucherNumber: "",
+    hapAmount: "1600",
+    tenantPortion: "400",
+    contractStartDate: new Date().toISOString().slice(0, 10),
+    contractEndDate: new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10),
+    annualRecertificationDate: new Date(Date.now() + 300 * 86400000).toISOString().slice(0, 10),
+    notes: "",
+  });
+  const [editVoucherOpen, setEditVoucherOpen] = useState(false);
+  const [editVoucherForm, setEditVoucherForm] = useState({
+    id: "",
+    voucherNumber: "",
+    hapAmount: "",
+    tenantPortion: "",
+    annualRecertificationDate: "",
+    status: "ACTIVE",
+    notes: "",
+  });
 
   const load = useCallback(async () => {
-    const res = await fetch("/api/section8");
+    const [res, tRes] = await Promise.all([fetch("/api/section8"), fetch("/api/tenants")]);
     if (res.ok) {
-      setData(await res.json());
+      const json: Section8Data = await res.json();
+      setData(json);
+      setSelectedRecord((prev) => (prev ? json.records.find((r) => r.id === prev.id) || prev : null));
+    }
+    if (tRes.ok) {
+      const td = await tRes.json();
+      setTenantsList(td.tenants || []);
     }
   }, []);
 
@@ -107,19 +143,83 @@ export default function Section8Page() {
     }
   };
 
+  const addVoucher = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await fetch("/api/section8", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        kind: "record",
+        ...voucherForm,
+        hapAmount: Number(voucherForm.hapAmount || 0),
+        tenantPortion: Number(voucherForm.tenantPortion || 0),
+      }),
+    });
+    if (res.ok) {
+      setVoucherModal(false);
+      setVoucherForm({
+        ...voucherForm,
+        tenantId: "",
+        leaseId: "",
+        voucherNumber: "",
+        notes: "",
+      });
+      load();
+    }
+  };
+
+  const openEditVoucher = (r: Section8Record) => {
+    setEditVoucherForm({
+      id: r.id,
+      voucherNumber: r.voucherNumber,
+      hapAmount: String(r.hapAmount),
+      tenantPortion: String(r.tenantPortion),
+      annualRecertificationDate: r.annualRecertificationDate ? r.annualRecertificationDate.slice(0, 10) : "",
+      status: r.status,
+      notes: r.notes || "",
+    });
+    setEditVoucherOpen(true);
+  };
+
+  const saveEditVoucher = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await fetch("/api/section8", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ...editVoucherForm,
+        hapAmount: Number(editVoucherForm.hapAmount || 0),
+        tenantPortion: Number(editVoucherForm.tenantPortion || 0),
+      }),
+    });
+    if (res.ok) {
+      setEditVoucherOpen(false);
+      load();
+    }
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Section 8 (HCV) Management Center"
         subtitle="Track Housing Assistance Payments (HAP), tenant contributions, PHA contracts, inspections, and annual recertifications."
         actions={
-          <button
-            type="button"
-            onClick={() => setAuthModal(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#064E3B] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#056B4B]"
-          >
-            <Plus className="h-3.5 w-3.5" /> Add Housing Authority
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setAuthModal(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] px-3.5 py-2 text-xs font-medium text-[var(--ink-primary)] hover:bg-[var(--linen-warm)]"
+            >
+              <Plus className="h-3.5 w-3.5 text-[#064E3B]" /> Add Housing Authority
+            </button>
+            <button
+              type="button"
+              onClick={() => setVoucherModal(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#064E3B] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#056B4B]"
+            >
+              <Plus className="h-3.5 w-3.5" /> Add Section 8 Voucher
+            </button>
+          </div>
         }
       />
 
@@ -418,8 +518,17 @@ export default function Section8Page() {
                     {selectedRecord.lease.property.name} — Unit {selectedRecord.lease.unit.unitNumber} • {selectedRecord.housingAuthority.name}
                   </div>
                 </div>
-                <div className="flex flex-col items-end gap-1">
-                  <StatusBadge status={selectedRecord.status} />
+                <div className="flex flex-col items-end gap-1.5">
+                  <div className="flex items-center gap-2">
+                    <StatusBadge status={selectedRecord.status} />
+                    <button
+                      type="button"
+                      onClick={() => openEditVoucher(selectedRecord)}
+                      className="rounded-lg bg-[#064E3B] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#056B4B]"
+                    >
+                      Edit HAP / Rent Split
+                    </button>
+                  </div>
                   <span className="text-[11px] font-medium text-emerald-900">
                     Rent Reasonableness: <strong>{selectedRecord.rentReasonablenessStatus}</strong>
                   </span>
@@ -566,6 +675,229 @@ export default function Section8Page() {
             </div>
           </div>
         )}
+      </Modal>
+
+      {/* Add Section 8 Voucher Modal */}
+      <Modal open={voucherModal} onClose={() => setVoucherModal(false)} title="Add Section 8 Voucher & Rent Split">
+        <form onSubmit={addVoucher} className="space-y-3.5 text-sm">
+          <div>
+            <label className="mb-1 block text-xs font-medium">Tenant &amp; Active Lease *</label>
+            <select
+              required
+              value={voucherForm.leaseId}
+              onChange={(e) => {
+                const chosenLeaseId = e.target.value;
+                const owner = tenantsList.find((t) => t.leases.some((l) => l.id === chosenLeaseId));
+                const chosenLease = owner?.leases.find((l) => l.id === chosenLeaseId);
+                const rent = Number(chosenLease?.monthlyRent || 2000);
+                setVoucherForm({
+                  ...voucherForm,
+                  tenantId: owner?.id || "",
+                  leaseId: chosenLeaseId,
+                  hapAmount: String(Math.round(rent * 0.8)),
+                  tenantPortion: String(Math.round(rent * 0.2)),
+                });
+              }}
+              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-2 text-xs"
+            >
+              <option value="">Select tenant lease...</option>
+              {tenantsList.flatMap((t) =>
+                t.leases.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {t.fullName} — {l.property.name} Unit {l.unit.unitNumber} ({formatCurrency(l.monthlyRent)}/mo)
+                  </option>
+                ))
+              )}
+            </select>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-xs font-medium">Housing Authority (PHA) *</label>
+              <select
+                required
+                value={voucherForm.housingAuthorityId}
+                onChange={(e) => setVoucherForm({ ...voucherForm, housingAuthorityId: e.target.value })}
+                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-2 text-xs"
+              >
+                <option value="">Select authority...</option>
+                {(data?.authorities || []).map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium">Voucher Number *</label>
+              <input
+                required
+                value={voucherForm.voucherNumber}
+                onChange={(e) => setVoucherForm({ ...voucherForm, voucherNumber: e.target.value })}
+                placeholder="e.g. DCHA-2026-8841"
+                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-2 text-xs"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-xs font-medium">Government HAP Amount ($) *</label>
+              <input
+                required
+                type="number"
+                step="0.01"
+                min="0"
+                value={voucherForm.hapAmount}
+                onChange={(e) => setVoucherForm({ ...voucherForm, hapAmount: e.target.value })}
+                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium">Tenant Portion ($) *</label>
+              <input
+                required
+                type="number"
+                step="0.01"
+                min="0"
+                value={voucherForm.tenantPortion}
+                onChange={(e) => setVoucherForm({ ...voucherForm, tenantPortion: e.target.value })}
+                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-2 text-xs"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium">Start Date</label>
+              <input
+                type="date"
+                value={voucherForm.contractStartDate}
+                onChange={(e) => setVoucherForm({ ...voucherForm, contractStartDate: e.target.value })}
+                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-2.5 py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium">End Date</label>
+              <input
+                type="date"
+                value={voucherForm.contractEndDate}
+                onChange={(e) => setVoucherForm({ ...voucherForm, contractEndDate: e.target.value })}
+                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-2.5 py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium">Recertification</label>
+              <input
+                type="date"
+                value={voucherForm.annualRecertificationDate}
+                onChange={(e) => setVoucherForm({ ...voucherForm, annualRecertificationDate: e.target.value })}
+                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-2.5 py-2 text-xs"
+              />
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setVoucherModal(false)}
+              className="rounded-lg border border-[var(--border-subtle)] px-4 py-2 text-xs font-medium"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-[#064E3B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#056B4B]"
+            >
+              Save Section 8 Voucher
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Edit Section 8 Voucher & Rent Split Modal */}
+      <Modal open={editVoucherOpen} onClose={() => setEditVoucherOpen(false)} title="Edit Section 8 HAP & Tenant Rent Split">
+        <form onSubmit={saveEditVoucher} className="space-y-3.5 text-sm">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-xs font-medium">Voucher Number *</label>
+              <input
+                required
+                value={editVoucherForm.voucherNumber}
+                onChange={(e) => setEditVoucherForm({ ...editVoucherForm, voucherNumber: e.target.value })}
+                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium">Status</label>
+              <select
+                value={editVoucherForm.status}
+                onChange={(e) => setEditVoucherForm({ ...editVoucherForm, status: e.target.value })}
+                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-2 text-xs"
+              >
+                <option value="ACTIVE">Active</option>
+                <option value="PENDING">Pending</option>
+                <option value="RECERTIFICATION_DUE">Recertification Due</option>
+                <option value="TERMINATED">Terminated</option>
+              </select>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-xs font-medium">Government HAP Amount ($) *</label>
+              <input
+                required
+                type="number"
+                step="0.01"
+                min="0"
+                value={editVoucherForm.hapAmount}
+                onChange={(e) => setEditVoucherForm({ ...editVoucherForm, hapAmount: e.target.value })}
+                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium">Tenant Portion ($) *</label>
+              <input
+                required
+                type="number"
+                step="0.01"
+                min="0"
+                value={editVoucherForm.tenantPortion}
+                onChange={(e) => setEditVoucherForm({ ...editVoucherForm, tenantPortion: e.target.value })}
+                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-2 text-xs"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium">Annual Recertification Date</label>
+            <input
+              type="date"
+              value={editVoucherForm.annualRecertificationDate}
+              onChange={(e) => setEditVoucherForm({ ...editVoucherForm, annualRecertificationDate: e.target.value })}
+              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-2 text-xs"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium">Notes</label>
+            <textarea
+              rows={2}
+              value={editVoucherForm.notes}
+              onChange={(e) => setEditVoucherForm({ ...editVoucherForm, notes: e.target.value })}
+              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--linen-soft)] px-3 py-2 text-xs"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setEditVoucherOpen(false)}
+              className="rounded-lg border border-[var(--border-subtle)] px-4 py-2 text-xs font-medium"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-[#064E3B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#056B4B]"
+            >
+              Update Rent Split
+            </button>
+          </div>
+        </form>
       </Modal>
     </div>
   );
