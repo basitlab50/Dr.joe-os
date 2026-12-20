@@ -12,9 +12,18 @@ import {
   Sparkles,
   CheckCircle2,
   Calendar,
+  Unlock,
+  Layers,
 } from "lucide-react";
 import { PageHeader, StatusBadge } from "@/components/ui/Primitives";
 import { formatDate } from "@/lib/format";
+import {
+  PHASE_DEFINITIONS,
+  RolloutPhase,
+  getDefaultActivePhase,
+  readUnlockedPhase,
+  writeUnlockedPhase,
+} from "@/lib/phases";
 
 interface SettingsData {
   organization: {
@@ -107,6 +116,7 @@ export default function SettingsPage() {
   const [prefs, setPrefs] = useState<ExecutivePrefs>(DEFAULT_PREFS);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [prefsSavedMsg, setPrefsSavedMsg] = useState<string | null>(null);
+  const [activePhase, setActivePhase] = useState<RolloutPhase>(getDefaultActivePhase());
 
   const load = useCallback(async () => {
     const res = await fetch("/api/settings");
@@ -125,6 +135,7 @@ export default function SettingsPage() {
 
   useEffect(() => {
     load();
+    setActivePhase(readUnlockedPhase());
     try {
       const raw = localStorage.getItem(PREFS_KEY);
       if (raw) setPrefs({ ...DEFAULT_PREFS, ...JSON.parse(raw) });
@@ -132,6 +143,19 @@ export default function SettingsPage() {
       // ignore storage errors
     }
   }, [load]);
+
+  const handleSetRolloutPhase = (nextPhase: RolloutPhase) => {
+    setActivePhase(nextPhase);
+    writeUnlockedPhase(nextPhase);
+    setPrefsSavedMsg(
+      nextPhase === 1
+        ? "Rollout locked to Phase 1 (Core Rentals & Properties). Phases 2 & 3 are locked."
+        : nextPhase === 2
+          ? "Phase 2 (AI Assistant & Growth) unlocked! Phase 3 remains locked."
+          : "All 3 Phases unlocked (Core Rentals, AI & Growth, Finance & Team)."
+    );
+    setTimeout(() => setPrefsSavedMsg(null), 5000);
+  };
 
   const saveOrg = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -179,6 +203,93 @@ export default function SettingsPage() {
           <CheckCircle2 className="h-4 w-4 text-emerald-700" /> {prefsSavedMsg}
         </div>
       )}
+
+      {/* Development Phases & Rollout Control */}
+      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface)] p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-[var(--ink-primary)]">
+              <Layers className="h-4 w-4 text-[#064E3B]" />
+              Development Phases &amp; Rollout Control
+            </h3>
+            <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
+              Control which development phases are active in the sidebar. Right now we are tackling{" "}
+              <strong>Phase 1</strong> — unlock Phase 2 and Phase 3 when each stage is complete.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {([1, 2, 3] as RolloutPhase[]).map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => handleSetRolloutPhase(p)}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  activePhase === p
+                    ? "bg-[#064E3B] text-white shadow-xs"
+                    : "border border-[var(--border-subtle)] bg-[var(--linen-soft)] text-[var(--ink-primary)] hover:bg-[var(--linen-warm)]"
+                }`}
+              >
+                {p === 1 ? (
+                  <Lock className="h-3.5 w-3.5" />
+                ) : (
+                  <Unlock className="h-3.5 w-3.5" />
+                )}
+                {p === 1 ? "Phase 1 Only" : p === 2 ? "Unlock Phase 2" : "Unlock All (Phase 3)"}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          {PHASE_DEFINITIONS.map((def) => {
+            const unlocked = def.phase <= activePhase;
+            return (
+              <div
+                key={def.phase}
+                className={`rounded-xl border p-4 text-xs transition ${
+                  unlocked
+                    ? "border-emerald-200 bg-emerald-50/60"
+                    : "border-[var(--border-subtle)] bg-[var(--linen-soft)] opacity-85"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-[var(--ink-primary)]">
+                    {def.label} — {def.shortTitle}
+                  </span>
+                  {unlocked ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-900">
+                      <CheckCircle2 className="h-3 w-3" /> Active
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+                      <Lock className="h-3 w-3" /> Locked
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1.5 text-[11px] text-[var(--ink-secondary)]">{def.subtitle}</p>
+                <div className="mt-2.5 flex flex-wrap gap-1">
+                  {def.modules.map((m) => (
+                    <span
+                      key={m}
+                      className="rounded border border-[var(--border-subtle)] bg-white px-2 py-0.5 text-[10px] font-medium text-[var(--ink-primary)]"
+                    >
+                      {m}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <p className="text-[11px] text-[var(--ink-muted)]">
+          Tip: To permanently unlock Phase 2 or Phase 3 for all users on Vercel, set{" "}
+          <code className="rounded bg-[var(--linen-soft)] px-1.5 py-0.5 font-mono text-[10px]">
+            NEXT_PUBLIC_ACTIVE_PHASE=2
+          </code>{" "}
+          (or <code className="rounded bg-[var(--linen-soft)] px-1.5 py-0.5 font-mono text-[10px]">3</code>) in Vercel Environment Variables.
+        </p>
+      </div>
 
       {/* Row 1: Company Profile + Connected Services */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
